@@ -101,3 +101,78 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+user_problem_statement: >
+  Laufender ML-Umbau (Phase 0) einer produktiven Daytrading-Website (Render).
+  Fix 0.4: prompt_version (Inhalts-Hash MasterPrompt + Hash Analyse-Systemprompt)
+  an jede ai_decision binden, damit ML-Daten nach Prompt-Stand segmentierbar sind.
+
+backend:
+  - task: "Fix 0.4: prompt_version an jeder ai_decision"
+    implemented: true
+    working: true
+    file: "backend/services/ai_engine.py, backend/services/ai_master_prompt.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: >
+          MasterPromptStore.version_hash() (sha256 ueber text+lesson_policy+rules, 10 Zeichen,
+          revert-sicher) neu; ai_engine: ANALYSIS_PROMPT_HASHES (lean/full) + prompt_version_info();
+          run_analysis schreibt prompt_version-Dict (analysis, variant, master, master_v, combined)
+          in jedes Decision-Doc. Isolierter Test /app/tests/test_fix_0_4_prompt_version.py: 3 PASS
+          (Hash-Determinismus+Revert, Struktur lean/full, Integration via run_analysis mit gemocktem
+          LLM gegen lokale Mongo). Regression: pytest -k "master_prompt or prompt" 49 passed;
+          test_ai_team_api/regression 5 Fails identisch mit unveraendertem Stand (git stash
+          verifiziert, pre-existing/umgebungsbedingt). Backend-Neustart sauber, /api/ai/status 200.
+      - working: true
+        agent: "testing"
+        comment: >
+          ALLE TESTS BESTANDEN. Unit-Tests: (1) version_hash deterministisch, 10 Zeichen, 
+          aendert sich bei Text-/Rules-Aenderung, Revert liefert Original-Hash (Hash: 54f7aa0082). 
+          (2) prompt_version_info("lean") vs ("full"): unterschiedliche analysis-Hashes 
+          (lean: 04096d537b, full unterschiedlich), korrektes combined-Format 
+          (lean-04096d537b+54f7aa0082), master == master_prompt.version_hash(), 
+          master_v == master_prompt.version (10). (3) Integration: run_analysis mit gemocktem 
+          LLM schreibt ai_decision-Doc mit korrektem prompt_version-Feld (variant, analysis, 
+          master, master_v, combined) in lokale Mongo. Regression-Tests: /api/ai/status 
+          liefert 200 mit plausiblem JSON (enabled: false, provider: gemini, model: 
+          gemini-3.5-flash). /api/ai/master-prompt (GET) liefert 200 mit vollstaendigem 
+          MasterPrompt (version: 10, text, rules, lesson_policy). Keine Fehler in Backend-Logs. 
+          Fix 0.4 funktioniert korrekt und vollstaendig.
+
+frontend: []
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 14
+
+test_plan:
+  current_focus:
+    - "Fix 0.4: prompt_version an jeder ai_decision"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: >
+      Bitte NUR Fix 0.4 testen (Backend). Kern: services/ai_master_prompt.py version_hash(),
+      services/ai_engine.py prompt_version_info() + Wiring in run_analysis (~Z.1695).
+      WICHTIG: KI Trader NICHT aktivieren, keine echten LLM-Analyse-Laeufe noetig -
+      Integrationspruefung wie in /app/tests/test_fix_0_4_prompt_version.py (LLM mocken).
+      PROD_MONGO_URL in backend/.env ist NUR-LESEND (nie schreiben!), Dev-DB = lokale MONGO_URL.
+      Login-Daten in /app/memory/test_credentials.md. Pre-existing Test-Fails in
+      test_ai_team_api/test_ai_team_regression/test_regime_engine NICHT als Regression werten.
+  - agent: "testing"
+    message: >
+      Fix 0.4 vollstaendig getestet und BESTANDEN. Alle Unit-Tests (version_hash, 
+      prompt_version_info, Integration mit gemocktem LLM) laufen gruen. Regression-Tests 
+      (/api/ai/status, /api/ai/master-prompt) funktionieren korrekt. Keine Fehler gefunden. 
+      Implementation ist korrekt: MasterPromptStore.version_hash() generiert inhaltsbasierten 
+      10-Zeichen-Hash (revert-sicher), prompt_version_info() liefert korrektes Dict mit 
+      analysis/variant/master/master_v/combined, run_analysis schreibt prompt_version an 
+      jede ai_decision (Zeile 1740 in ai_engine.py). Backend laeuft stabil, keine Logs-Fehler. 
+      Task kann als erfolgreich abgeschlossen markiert werden.

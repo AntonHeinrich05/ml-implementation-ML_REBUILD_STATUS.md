@@ -25,6 +25,13 @@ Update (später am 13.08.): Prod-.env erhalten → LLM-Keys aktiv (5 Provider), 
 Decision) und 0.3 (Swing-Labeling 14-Tage-Fenster, kein Midnight-Reset) umgesetzt; Testing-Agent grün
 (Report /app/test_reports/iteration_13.json). Details in ML_REBUILD_STATUS.md.
 
+## 2. Handover (13.08.2026, neuer Agent)
+Repo frisch geklont + eingerichtet, User-.env erneut selektiv übernommen (LLM-Keys, Admin,
+PROD_MONGO_URL nur-lesend; Bitunix/Telegram/Supabase bewusst NICHT). User-Entscheidungen erhalten:
+0.1–0.3 bereits auf Render deployt, keine Persistent Disk, Mongo Gratis-Tier, Gate vor Sizer,
+Krypto-only für ML v1. Fix 0.4 umgesetzt (prompt_version an jede ai_decision:
+master_prompt.version_hash() + ANALYSIS_PROMPT_HASHES, Details in ML_REBUILD_STATUS.md).
+
 ## Original-Problemstellung
 Bestehende, produktiv laufende Daytrading-Website (FastAPI + React + MongoDB, extern auf Render deployt – Originalstruktur MUSS erhalten bleiben). Verbesserungen sauber, modular, rückwärtskompatibel in die bestehende Architektur einpflegen:
 1. Rate-Limit-Fehlermeldungen zusammenfassen (kein Riesen-Text), aber weiterhin genau zeigen welches Modell bei welchem Assistenten betroffen war.

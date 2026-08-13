@@ -21,6 +21,7 @@ import json
 import re
 import time
 import uuid
+import hashlib
 import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
@@ -268,6 +269,41 @@ ANALYSIS_SYSTEM_LEAN = (
     "config_changes NUR wenn der Abschnitt EINSTELLUNGS-AUTONOMIE aktiv ist – sonst []. "
     "Nutze Performance-Statistik und Lektionen aktiv."
 )
+
+# --- Fix 0.4: Prompt-Versionierung -------------------------------------------
+# Kurz-Hashes der statischen Analyse-Systemprompts (ändern sich automatisch bei
+# jeder Prompt-Code-Änderung/Deploy). Zusammen mit master_prompt.version_hash()
+# wird jede ai_decision einem exakten Prompt-Stand zuordenbar -> ML-Daten
+# lassen sich nach Prompt-Version segmentieren.
+
+
+def _prompt_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:10]
+
+
+ANALYSIS_PROMPT_HASHES = {
+    "full": _prompt_hash(ANALYSIS_SYSTEM),
+    "lean": _prompt_hash(ANALYSIS_SYSTEM_LEAN),
+}
+
+
+def prompt_version_info(variant: str) -> Dict:
+    """Versions-Fingerprint des kompletten Entscheidungs-Prompts.
+
+    combined = ML-Groupby-Key; Einzelteile für gezielte Analysen:
+    analysis = Hash des statischen Systemprompts (variant lean|full),
+    master/master_v = Inhalts-Hash + laufende Version des Trader-MasterPrompts.
+    """
+    a_hash = ANALYSIS_PROMPT_HASHES.get(variant, "")
+    m_hash = master_prompt.version_hash()
+    return {
+        "analysis": a_hash,
+        "variant": variant,
+        "master": m_hash,
+        "master_v": master_prompt.version,
+        "combined": f"{variant}-{a_hash}+{m_hash}",
+    }
+
 
 OPINION_SYSTEM = (
     "Du bist der 'KI Trader'. Der Trader hat eine Änderung an deinen Vorgaben vorgenommen. "
@@ -1653,8 +1689,10 @@ class AIEngine:
                       "asset-spezifischer Begründung als JSON zurück."
                 )
                 try:
-                    sys_prompt = (ANALYSIS_SYSTEM_LEAN if self.config.get("lean_prompt", True)
-                                  else ANALYSIS_SYSTEM)
+                    lean = bool(self.config.get("lean_prompt", True))
+                    sys_prompt = ANALYSIS_SYSTEM_LEAN if lean else ANALYSIS_SYSTEM
+                    # Fix 0.4: Prompt-Stand dieses Laufs (wird an jede Decision gebunden)
+                    pv = prompt_version_info("lean" if lean else "full")
                     raw, model_used = await self._generate_json(g_prompt, sys_prompt)
                     data = self._parse_json(raw)
                 except Exception as ge:
@@ -1699,6 +1737,7 @@ class AIEngine:
                         "signaled": False,
                         "model": model_used,
                         "model_weight": ai_providers.model_weight(model_used),
+                        "prompt_version": pv,
                         "entry_market_snapshot": _observer.entry_snapshot(sym),
                     }
                     self.decisions[sym] = dec

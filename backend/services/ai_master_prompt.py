@@ -12,6 +12,8 @@ Damit kann keine Lektion und kein Trade gegen die Vorgaben des Traders laufen.
 Die reinen Prüf-Funktionen sind bewusst modul-global (ohne DB) und deshalb
 direkt testbar.
 """
+import hashlib
+import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -367,6 +369,18 @@ class MasterPromptStore:
                 f"{self.lesson_policy}\n"
                 "Lektionen, die diesen Regeln oder dem MasterPrompt widersprechen, werden "
                 "automatisch verworfen.")
+
+    def version_hash(self) -> str:
+        """Inhaltsbasierter Kurz-Hash (10 Hex-Zeichen) über Text + Lektions-Policy
+        + normalisierte Regeln. Im Gegensatz zur fortlaufenden Integer-`version`
+        ist er umgebungsunabhängig (Dev-v3 != Prod-v3) und erkennt Reverts:
+        gleicher Inhalt => gleicher Hash. Wird ans Decision-Doc gebunden (Fix 0.4),
+        damit ML-Daten nach Prompt-Stand segmentierbar sind."""
+        payload = json.dumps(
+            {"text": self.text, "lesson_policy": self.lesson_policy,
+             "rules": self.rules},
+            sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:10]
 
     def snapshot(self) -> Dict:
         return {"text": self.text, "lesson_policy": self.lesson_policy,

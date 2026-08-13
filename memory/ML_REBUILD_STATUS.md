@@ -2,8 +2,11 @@
 
 ## Aktueller Stand (Datum: 2026-08-13)
 - Aktive Phase: Phase 0 (Fixes vor jedem ML-Training)
-- Aktueller Schritt: 0.1–0.3 erledigt, als Nächstes 0.4
-- % geschafft grob: 15%
+- Aktueller Schritt: 0.1–0.4 erledigt, als Nächstes 0.5
+- % geschafft grob: 20%
+- Neuer Agent hat übernommen (2. Handover): Repo neu geklont, Umgebung eingerichtet,
+  User-.env erneut erhalten und selektiv übernommen (wie unten), Prod-Lesezugriff verifiziert
+  (167 auto_trades, ~36.100 ai_decisions).
 
 ## Umgebung & echte Daten (Stand 2026-08-13)
 - Prod-.env vom User erhalten. Übernommen nach /app/backend/.env: alle LLM-Keys
@@ -68,26 +71,41 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
   Bekannte Restlücke: Preisbewegungen WÄHREND Server-Downtime werden nicht nachträglich
   ausgewertet (kein Kerzen-Backfill) — bewusst vertagt, siehe Tech-Debt.
 
+- [0.4] prompt_version an jede ai_decision — 2026-08-13 —
+  `services/ai_master_prompt.py`: `MasterPromptStore.version_hash()` (sha256 über
+  text+lesson_policy+normalisierte rules, 10 Hex-Zeichen; inhaltsbasiert → erkennt Reverts,
+  umgebungsunabhängig im Gegensatz zur Integer-`version`); `services/ai_engine.py`:
+  `ANALYSIS_PROMPT_HASHES` (lean/full, ändern sich automatisch bei Prompt-Code-Änderung) +
+  `prompt_version_info(variant)`; `run_analysis` bindet an jede Decision das Dict
+  `prompt_version = {analysis, variant, master, master_v, combined}` (combined = ML-Groupby-Key,
+  Format "lean-<hash10>+<hash10>") — getestet: /app/tests/test_fix_0_4_prompt_version.py
+  (3 PASS: Hash-Determinismus+Revert, lean/full-Struktur, Integration run_analysis mit
+  gemocktem LLM → Decision-Doc trägt prompt_version) + pytest -k "master_prompt or prompt"
+  49 passed; 5 Fails in test_ai_team_api/regression identisch ohne Änderungen (git stash
+  verifiziert, pre-existing/umgebungsbedingt).
+
 ## In Arbeit
 - (nichts)
 
 ## Als Nächstes
-- [0.4] prompt_version + Modell an jede Entscheidung binden — Modell wird schon geloggt,
-  fehlt: Versions-Hash des Master-/Analyse-Prompts am Decision-Doc. Warum jetzt: billig,
-  macht ab sofort jede Datenzeile segmentierbar.
-- Danach [0.5] Ergebnis-Wahrheit vereinheitlichen (kanonisch realized_pnl-Vorzeichen) —
-  Migration kann jetzt geplant werden (Prod-Zugang lesend vorhanden).
+- [0.5] Ergebnis-Wahrheit vereinheitlichen (kanonisch: Vorzeichen realized_pnl inkl. Fees)
+  + Migration — Prod-Zugang lesend vorhanden, Migration kann gegen Prod-Kopie geplant werden.
+- Danach [0.6] Candle-Cache: User hat KEINE Render Persistent Disk → /tmp bleibt flüchtig;
+  Alternativen bewerten (a: Rebuild-on-Boot akzeptieren + Backfill, b: Kerzen komprimiert in
+  Mongo persistieren — Achtung Gratis-Tier 512 MB, c: Hybrid). Kosten-Nutzen vor Umbau!
 
 ## Noch nicht getestet (Testing-Backlog)
 - (leer)
 
+## Entscheidungen des Users (beantwortet 2026-08-13, 2. Session)
+- Phase-0-Fixes (0.1–0.3) sind bereits auf Render deployt ✓
+- KEINE Render Persistent Disk vorhanden → 0.6 braucht Alternativlösung (siehe "Als Nächstes")
+- Mongo = Gratis-Tier (512 MB) → 200-Tage-Snapshot-Retention aus 0.1 bleibt (≈140–160 MB + Notbremse)
+- Eskalations-Design: GATE VOR SIZER ✓
+- ML-Modell v1: KRYPTO-ONLY ✓
+
 ## Offene Entscheidungen des Users
-- Mongo-Tier bestätigen (Storage aktuell 48 MB → 200-Tage-Retention unkritisch, aber Limit unbekannt)
-- Render Persistent Disk vorhanden? — blockiert 0.6
-- Gate vor Sizer (Empfehlung Haupt-Agent) oder Sizer vor Gate (Briefing)? — blockiert Phasen-Design B/C
-- Krypto-only für Modell v1 (Empfehlung, wegen Yahoo-Synthetik-Volumen bei Gold/Öl/Forex) oder alle 22?
-- Sollen die Phase-0-Fixes zeitnah in die Prod-Instanz (Render) deployt werden? Jeder Tag ohne
-  0.1–0.3 in Prod verliert weiter Snapshots/Entry-Kontext/Swing-Labels
+- (aktuell keine)
 
 ## Bekannte Baustellen / Tech-Debt
 - Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
@@ -103,8 +121,8 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war 0.3 (Swing-Labeling, getestet). Der nächste geplante Schritt ist 0.4
-(prompt_version an jede Entscheidung).
+Der letzte Schritt war 0.4 (prompt_version an jede ai_decision, getestet). Der nächste geplante
+Schritt ist 0.5 (Ergebnis-Wahrheit vereinheitlichen + Migration).
 Es gibt keine offenen ungetesteten Änderungen.
 PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
 "🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
