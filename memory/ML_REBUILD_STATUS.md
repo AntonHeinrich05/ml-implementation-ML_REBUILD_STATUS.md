@@ -106,6 +106,9 @@ Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, 
 Der letzte Schritt war 0.3 (Swing-Labeling, getestet). Der nächste geplante Schritt ist 0.4
 (prompt_version an jede Entscheidung).
 Es gibt keine offenen ungetesteten Änderungen.
+PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
+"🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
+(2) was bei Erfolg zu sehen ist, (3) Hinweis, falls nur in Dev und noch nicht auf Render sichtbar.
 Wichtig: Diese Umgebung läuft auf FRISCHER lokaler MongoDB; PROD_MONGO_URL/PROD_DB_NAME in
 /app/backend/.env sind der NUR-LESEND-Zugang zur echten Render-DB (für Analysen/Migrationstests).
 LLM-Keys sind aktiv (alle 5 Provider), KI Trader in Dev bewusst noch enabled=False.
