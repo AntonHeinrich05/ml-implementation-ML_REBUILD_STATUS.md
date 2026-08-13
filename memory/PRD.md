@@ -14,6 +14,12 @@ Repo main13.8 geklont, in /app eingerichtet und lauffähig gemacht (Backend+Fron
 
 Nächster Schritt: User teilt seine Gedanken → dann gemeinsamer Plan für ML-Neuaufbau (robust, langfristig profitabel, echte Grafiken, kein Placebo).
 
+## ML-Umbau gestartet (13.08.2026)
+Briefing final erhalten (Hybrid: LLM entscheidet, ML predictet/gated nach Eskalationsstufen; Beehive bleibt).
+Fortschritt, Phase-0-Reihenfolge und alle offenen User-Entscheidungen leben ab jetzt in
+/app/memory/ML_REBUILD_STATUS.md (maßgebliche Handover-Datei, nach jedem Schritt aktualisiert).
+Erledigt: 0.1 Snapshot-Prune zeitbasiert (200 Tage statt 20k-Cap/~10 Tage) + ts-Index, getestet.
+
 ## Original-Problemstellung
 Bestehende, produktiv laufende Daytrading-Website (FastAPI + React + MongoDB, extern auf Render deployt – Originalstruktur MUSS erhalten bleiben). Verbesserungen sauber, modular, rückwärtskompatibel in die bestehende Architektur einpflegen:
 1. Rate-Limit-Fehlermeldungen zusammenfassen (kein Riesen-Text), aber weiterhin genau zeigen welches Modell bei welchem Assistenten betroffen war.

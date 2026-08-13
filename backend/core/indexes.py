@@ -22,6 +22,7 @@ INDEX_SPECS = [
     ("auto_trades", [("opened_at", -1)], "trades_opened"),
     ("auto_trades", [("status", 1), ("closed_at", -1)], "trades_status_closed"),
     ("auto_trades", [("symbol", 1), ("strategy_id", 1), ("opened_at", -1)], "trades_sym_strat"),
+    ("ai_market_snapshots", [("ts", 1)], "snapshots_ts"),
     ("analytics_daily", [("date", -1)], "analytics_daily_date"),
     ("trade_stats", [("date", -1)], "trade_stats_date"),
 ]

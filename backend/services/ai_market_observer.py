@@ -19,7 +19,7 @@ import logging
 import statistics
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from services.ai_memory import memory
@@ -37,7 +37,11 @@ OBSERVER_SYSTEM = (
     '"watchlist": ["BTCUSDT"]}'
 )
 
-MAX_SNAPSHOTS = 20000
+# Zeitbasierte Aufbewahrung: Snapshots sind ML-Trainingsdaten. Das alte
+# Anzahl-Cap (20k) löschte bei 22 Symbolen im 15-min-Takt alles älter ~10 Tage
+# und sabotierte damit still den ML-Lookback (120 Tage).
+SNAPSHOT_RETENTION_DAYS = 200   # ~140-160 MB bei 22 Symbolen/15min (321 B/Doc)
+MAX_SNAPSHOTS = 500_000         # Notbremse gegen Fehlkonfiguration, greift zuerst nie
 
 
 def _now_iso() -> str:
@@ -260,6 +264,12 @@ class MarketObserver:
 
     async def _prune(self):
         try:
+            cutoff = (datetime.now(timezone.utc)
+                      - timedelta(days=SNAPSHOT_RETENTION_DAYS)).isoformat()
+            res = await self.db.ai_market_snapshots.delete_many({"ts": {"$lt": cutoff}})
+            if res.deleted_count:
+                logger.info(f"Markt-Snapshots: {res.deleted_count} älter als "
+                            f"{SNAPSHOT_RETENTION_DAYS} Tage entfernt")
             total = await self.db.ai_market_snapshots.count_documents({})
             if total <= MAX_SNAPSHOTS:
                 return
@@ -268,6 +278,8 @@ class MarketObserver:
             ids = [o.get("id") for o in old if o.get("id")]
             if ids:
                 await self.db.ai_market_snapshots.delete_many({"id": {"$in": ids}})
+                logger.warning(f"Markt-Snapshots: Notbremse hat {len(ids)} Docs "
+                               f"über dem Limit {MAX_SNAPSHOTS} entfernt")
         except Exception as e:
             logger.warning(f"Markt-Snapshot-Housekeeping fehlgeschlagen: {e}")
 
