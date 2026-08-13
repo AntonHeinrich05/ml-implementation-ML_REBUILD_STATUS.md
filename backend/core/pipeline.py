@@ -12,6 +12,11 @@ from services import notify_guard
 
 logger = logging.getLogger(__name__)
 
+# ML-Fix 0.3: Signale werden bis zu 14 Tage ausgewertet (vorher: nur am
+# Eröffnungstag, Mitternachts-Reset). Swing-Signale bekamen dadurch NIE ein
+# result und fielen komplett aus den Lern-/Trainingsdaten.
+SIGNAL_EVAL_MAX_DAYS = 14
+
 
 async def broadcast(message: Dict):
     dead = []
@@ -106,6 +111,7 @@ async def process_signal(signal: Dict, candles: List[Dict]):
             "tp1": _tp1,
             "sl": _sl,
             "strategy_id": signal.get("strategy_id", "unknown"),
+            "ts": signal.get("timestamp"),
         })
 
     # FIX 1: Telegram-Benachrichtigung senden (wenn aktiviert)
@@ -149,9 +155,16 @@ async def process_signal(signal: Dict, candles: List[Dict]):
 
 
 async def evaluate_open_signals(symbol: str, price: float):
-    """Mark today's signals win/loss based on which level price reaches first."""
+    """Mark open signals win/loss based on which level price reaches first.
+    Läuft bis SIGNAL_EVAL_MAX_DAYS über Tagesgrenzen hinweg (Swing-Fix)."""
+    from datetime import datetime, timedelta, timezone
+    cutoff = (datetime.now(timezone.utc)
+              - timedelta(days=SIGNAL_EVAL_MAX_DAYS)).isoformat()
     remaining = []
     for ev in open_signal_evals:
+        ts = ev.get("ts")
+        if ts and str(ts) < cutoff:
+            continue  # abgelaufen: bleibt result=None, wird nicht mehr getrackt
         if ev["symbol"] != symbol:
             remaining.append(ev)
             continue

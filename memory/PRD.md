@@ -19,6 +19,11 @@ Briefing final erhalten (Hybrid: LLM entscheidet, ML predictet/gated nach Eskala
 Fortschritt, Phase-0-Reihenfolge und alle offenen User-Entscheidungen leben ab jetzt in
 /app/memory/ML_REBUILD_STATUS.md (maßgebliche Handover-Datei, nach jedem Schritt aktualisiert).
 Erledigt: 0.1 Snapshot-Prune zeitbasiert (200 Tage statt 20k-Cap/~10 Tage) + ts-Index, getestet.
+Update (später am 13.08.): Prod-.env erhalten → LLM-Keys aktiv (5 Provider), PROD_MONGO_URL nur-lesend
+(Bitunix/Telegram/Supabase bewusst NICHT übernommen). Echte Zahlen: 167 Trades (28 KI), 35.993 Decisions
+(304 mit Outcome), 622 gelabelte Signale, ai_rewards leer. Fixes 0.2 (entry_market_snapshot an Trade +
+Decision) und 0.3 (Swing-Labeling 14-Tage-Fenster, kein Midnight-Reset) umgesetzt; Testing-Agent grün
+(Report /app/test_reports/iteration_13.json). Details in ML_REBUILD_STATUS.md.
 
 ## Original-Problemstellung
 Bestehende, produktiv laufende Daytrading-Website (FastAPI + React + MongoDB, extern auf Render deployt – Originalstruktur MUSS erhalten bleiben). Verbesserungen sauber, modular, rückwärtskompatibel in die bestehende Architektur einpflegen:

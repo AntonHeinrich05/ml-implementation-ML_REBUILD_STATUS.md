@@ -2,8 +2,25 @@
 
 ## Aktueller Stand (Datum: 2026-08-13)
 - Aktive Phase: Phase 0 (Fixes vor jedem ML-Training)
-- Aktueller Schritt: 0.1 Snapshot-Prune zeitbasiert
-- % geschafft grob: 5%
+- Aktueller Schritt: 0.1–0.3 erledigt, als Nächstes 0.4
+- % geschafft grob: 15%
+
+## Umgebung & echte Daten (Stand 2026-08-13)
+- Prod-.env vom User erhalten. Übernommen nach /app/backend/.env: alle LLM-Keys
+  (Groq/Gemini/OpenRouter/Mistral/Cerebras + Backups, alle 5 Provider verifiziert aktiv),
+  ADMIN_USER/ADMIN_PASSWORD (→ /app/memory/test_credentials.md), PROD_MONGO_URL/PROD_DB_NAME
+  (NUR LESEND für Analysen — die laufende Dev-App bleibt auf lokaler MONGO_URL!).
+- BEWUSST NICHT übernommen: BITUNIX_API_KEY/SECRET (keine echten Orders aus Dev),
+  TELEGRAM_* (kein Spam an echten Chat), SUPABASE_* (KI-Gedächtnis/Lektionen liegt in
+  Supabase! Dev darf Prod-Gedächtnis nicht verschmutzen).
+- Echte Prod-Zahlen (Skript /app/scripts/prod_db_stats.py):
+  DB 128,7 MB Daten / 48,2 MB Storage; auto_trades=167 (alle closed, Zeitraum 21.07.–12.08.,
+  davon ai_trader=28); ai_decisions=35.993 (nur 304 mit outcome); signals=2.183 (622 mit result,
+  549 unresolved); ai_market_snapshots=20.000 (Cap exakt erreicht, ältester 02.08. → ~10-Tage-
+  Fenster bestätigt); ai_rewards=0 (!) — Reward-System hat in Prod NIE etwas aufgezeichnet;
+  ghost=27; backtests=278; optimizer_runs=145.
+  Konsequenz: ML-Datenbasis real = ~300–650 gelabelte Beispiele, nur 28 echte KI-Trades →
+  Datensammel-/Simulations-Strategie ist kritisch, Meta-Modell v1 braucht signals+ghost+Sim.
 
 ## Kontext (einmal lesen, dann Abschnitte unten)
 Briefing des Users: Hybrid-Architektur (LLM bleibt Entscheider, ML predictet parallel
@@ -35,31 +52,48 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
   damit der Prune keinen Collection-Scan macht — getestet: Skript-Test gegen lokale Mongo
   (alte/neue Docs eingefügt, Prune löscht nur >200 Tage; Notbremse geprüft) + Backend-Neustart sauber.
   Hinweis: finaler Retention-Wert hängt an User-Antwort zum Mongo-Tier (200d ≈ 140–160 MB bei 22 Symbolen).
+- [0.2] entry_market_snapshot am Trade + Decision — 2026-08-13 —
+  `services/ai_market_observer.py`: neue Methode `entry_snapshot(symbol)` (frisch aus Kerzen-Puffer,
+  Fallback letzter 15-min-Snapshot); `services/bitunix_trade.py` (~Z.1115): Trade-Doc-Feld
+  `entry_market_snapshot` (source=signal_candles|live|last_snapshot, ts, features inkl. regime);
+  `services/ai_engine.py` (~Z.1702): jede ai_decision (auch HOLD → kontrafaktischer Kontext!)
+  bekommt `entry_market_snapshot` — getestet: /app/tests/test_fix_0_2_entry_snapshot.py
+  (4 PASS inkl. echter on_signal-Paper-Trade) + pytest observer/snapshot 9/9.
+- [0.3] Swing-Labeling über Tagesgrenzen — 2026-08-13 —
+  `core/pipeline.py`: SIGNAL_EVAL_MAX_DAYS=14, evaluate_open_signals mit Expiry statt
+  Tagesgrenze, eval-Einträge tragen ts; `core/scheduler.py`: Mitternachts-`clear()` entfernt;
+  `server.py`: Rehydrierung lädt unresolved Signale der letzten 14 Tage (vorher: nur heute) —
+  getestet: /app/tests/test_fix_0_3_swing_labeling.py (3 PASS: 3d-Swing win, 5d-Swing loss,
+  20d expired bleibt None) + pytest-Subset 47 passed (3 Fails pre-existing, via git stash verifiziert).
+  Bekannte Restlücke: Preisbewegungen WÄHREND Server-Downtime werden nicht nachträglich
+  ausgewertet (kein Kerzen-Backfill) — bewusst vertagt, siehe Tech-Debt.
 
 ## In Arbeit
 - (nichts)
 
 ## Als Nächstes
-- [0.2] entry_market_snapshot am Trade + Decision — Einbaupunkte: `bitunix_trade.on_signal`/Trade-Doc-Erstellung
-  (Z. ~1090-1170) und `ai_engine._emit_signal` (Decision-Doc); Quelle: `market_observer.features_for(symbol)`
-  bzw. `compute_features(scanner.candle_buffer[symbol])`. Warum jetzt: jeder Trade ohne Entry-Kontext
-  ist für ML für immer verloren.
+- [0.4] prompt_version + Modell an jede Entscheidung binden — Modell wird schon geloggt,
+  fehlt: Versions-Hash des Master-/Analyse-Prompts am Decision-Doc. Warum jetzt: billig,
+  macht ab sofort jede Datenzeile segmentierbar.
+- Danach [0.5] Ergebnis-Wahrheit vereinheitlichen (kanonisch realized_pnl-Vorzeichen) —
+  Migration kann jetzt geplant werden (Prod-Zugang lesend vorhanden).
 
 ## Noch nicht getestet (Testing-Backlog)
 - (leer)
 
 ## Offene Entscheidungen des Users
-- Render-MongoDB-Zugang oder Export (auto_trades, signals, ai_decisions, ai_token_usage) — blockiert
-  echte Trade-Zahl, Migrationsplanung (0.5) und Beehive-Kosten-Verifikation
-- MongoDB-Tier (M0/M2/M5/eigener Server) — blockiert finalen Snapshot-Retention-Wert
+- Mongo-Tier bestätigen (Storage aktuell 48 MB → 200-Tage-Retention unkritisch, aber Limit unbekannt)
 - Render Persistent Disk vorhanden? — blockiert 0.6
 - Gate vor Sizer (Empfehlung Haupt-Agent) oder Sizer vor Gate (Briefing)? — blockiert Phasen-Design B/C
 - Krypto-only für Modell v1 (Empfehlung, wegen Yahoo-Synthetik-Volumen bei Gold/Öl/Forex) oder alle 22?
-- LLM-API-Keys (Groq/Gemini/OpenRouter/Cerebras) für Live-Beobachtung in dieser Umgebung
+- Sollen die Phase-0-Fixes zeitnah in die Prod-Instanz (Render) deployt werden? Jeder Tag ohne
+  0.1–0.3 in Prod verliert weiter Snapshots/Entry-Kontext/Swing-Labels
 
 ## Bekannte Baustellen / Tech-Debt
+- Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
+  sauber lösbar im ML-Dataset-Builder (candle_cache-basiertes Nach-Labeling)
 - 3 Ergebnis-Wahrheiten (signals.result TP1-Touch / auto_trades.realized_pnl / ai_decisions.outcome) — P0 (=0.5)
-- Swing-Signale bleiben unlabeled (RAM + Midnight-Reset, core/state.py Z.25, core/scheduler.py Z.163) — P0 (=0.3)
+- Swing-Signale bleiben unlabeled — ERLEDIGT durch 0.3 (2026-08-13)
 - ML-Labor: geshuffelte StratifiedKFold auf Zeitreihen, MIN_SAMPLES=40, kein Holdout, Platzhalter-Features,
   Modell ohne Versionierung überschrieben (`services/ai_ml_lab.py`) — P0, wird durch Neubau ersetzt
 - Zwei Regime-Welten ohne Brücke (Observer classify_regime vs. regime_engine v2) — P1 (=0.7)
@@ -69,9 +103,10 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war 0.1 (Snapshot-Prune zeitbasiert, getestet). Der nächste geplante Schritt ist 0.2
-(entry_market_snapshot am Trade + Decision im Entry-Moment).
+Der letzte Schritt war 0.3 (Swing-Labeling, getestet). Der nächste geplante Schritt ist 0.4
+(prompt_version an jede Entscheidung).
 Es gibt keine offenen ungetesteten Änderungen.
-Wichtig: Diese Umgebung hat eine FRISCHE lokale MongoDB — die echten Produktionsdaten des Users liegen
-in der Render-MongoDB (Zugang noch ausstehend, siehe Offene Entscheidungen). Ohne LLM-Keys ist der
-KI Trader hier im Leerlauf; Marktdaten (Bitunix public) laufen.
+Wichtig: Diese Umgebung läuft auf FRISCHER lokaler MongoDB; PROD_MONGO_URL/PROD_DB_NAME in
+/app/backend/.env sind der NUR-LESEND-Zugang zur echten Render-DB (für Analysen/Migrationstests).
+LLM-Keys sind aktiv (alle 5 Provider), KI Trader in Dev bewusst noch enabled=False.
+Bitunix-/Telegram-/Supabase-Keys bewusst NICHT gesetzt (siehe Umgebung & echte Daten).

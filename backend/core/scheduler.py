@@ -160,7 +160,9 @@ async def perform_daily_reset(prev_date: str):
             logger.warning(f"daily_summary notify failed: {e}")
         # NOTE: Auto-Löschung deaktiviert – Signale und geschlossene Trades
         # bleiben dauerhaft in der DB erhalten (auf Nutzerwunsch).
-        open_signal_evals.clear()
+        # ML-Fix 0.3: open_signal_evals wird NICHT mehr um Mitternacht geleert –
+        # Swing-Signale (>1 Tag Haltedauer) werden sonst nie win/loss gelabelt.
+        # Expiry (14 Tage) übernimmt evaluate_open_signals() selbst.
         await broadcast({"type": "daily_reset", "date": prev_date})
     except Exception as e:
         logger.error(f"daily reset error: {e}")

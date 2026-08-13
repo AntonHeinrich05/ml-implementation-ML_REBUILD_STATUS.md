@@ -1112,6 +1112,17 @@ class AutoTradeManager:
         liq_price = round(entry * (1 - liq_dist) if side == "LONG"
                           else entry * (1 + liq_dist), 6)
 
+        # ML-Fix 0.2: Marktzustand im Entry-Moment dauerhaft am Trade speichern
+        # (vorher wurde er nachträglich per nearest-Snapshot rekonstruiert).
+        try:
+            from services.ai_market_observer import market_observer, compute_features
+            feats = compute_features(candles)
+            entry_snap = ({"ts": datetime.now(timezone.utc).isoformat(),
+                           "source": "signal_candles", "features": feats}
+                          if feats else market_observer.entry_snapshot(symbol))
+        except Exception:
+            entry_snap = None
+
         trade = {
             "id": f"{symbol}-{int(time.time()*1000)}",
             "symbol": symbol, "side": side, "mode": mode,
@@ -1144,6 +1155,7 @@ class AutoTradeManager:
             "decision_id": signal.get("decision_id"),
             "opened_at": datetime.now(timezone.utc).isoformat(),
             "trade_date": signal.get("trade_date"),
+            "entry_market_snapshot": entry_snap,
             "events": ([f"OPEN {side} @ {entry} (Entry-Fee {entry_fee} USDT)"]
                        + ([alloc_note] if alloc_note else [])),
             **trade_extra,

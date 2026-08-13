@@ -273,14 +273,18 @@ async def lifespan(app: FastAPI):
     from services.ai_model_watch import model_watch
     asyncio.create_task(model_watch.run_loop())
 
-    # BUGFIX (win-rate): re-hydrate the in-memory open_signal_evals from today's
+    # BUGFIX (win-rate): re-hydrate the in-memory open_signal_evals from
     # still-open signals so evaluate_open_signals() can mark them as win/loss
-    # after a restart. Without this any signal that emitted before the restart
-    # never got its `result` filled in.
+    # after a restart. ML-Fix 0.3: nicht mehr nur der heutige Tag, sondern das
+    # volle Auswertungsfenster (SIGNAL_EVAL_MAX_DAYS) – sonst verlieren
+    # Swing-Signale nach jedem Restart/Tageswechsel ihr Label.
     try:
-        today = scanner.berlin_date()
+        from datetime import timedelta
+        from core.pipeline import SIGNAL_EVAL_MAX_DAYS
+        cutoff = (datetime.now(timezone.utc)
+                  - timedelta(days=SIGNAL_EVAL_MAX_DAYS)).isoformat()
         cursor = app.mongodb.signals.find({
-            "trade_date": today,
+            "timestamp": {"$gte": cutoff},
             "signal_class": {"$ne": "PRE_SIGNAL"},
             "$or": [{"result": {"$exists": False}}, {"result": None}],
         })
@@ -297,6 +301,7 @@ async def lifespan(app: FastAPI):
                 "tp1": tp1,
                 "sl": sl,
                 "strategy_id": s.get("strategy_id", "unknown"),
+                "ts": s.get("timestamp"),
             })
             rehydrated += 1
         if rehydrated:

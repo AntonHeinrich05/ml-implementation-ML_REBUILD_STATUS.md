@@ -1620,6 +1620,7 @@ class AIEngine:
             )
 
             groups = self._analysis_groups(list(snaps.keys()))
+            from services.ai_market_observer import market_observer as _observer
             now = _now_iso()
             emitted = []
             stored = []
@@ -1698,6 +1699,7 @@ class AIEngine:
                         "signaled": False,
                         "model": model_used,
                         "model_weight": ai_providers.model_weight(model_used),
+                        "entry_market_snapshot": _observer.entry_snapshot(sym),
                     }
                     self.decisions[sym] = dec
                     stored.append(dec)

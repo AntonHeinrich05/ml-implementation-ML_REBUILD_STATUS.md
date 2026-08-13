@@ -166,6 +166,19 @@ class MarketObserver:
         """Letzte Features eines Coins (für ML-Vorhersagen & Prompt-Blöcke)."""
         return dict((self.snapshots.get(symbol) or {}).get("features") or {})
 
+    def entry_snapshot(self, symbol: str) -> Optional[Dict]:
+        """Marktzustand im Entry-Moment (ML-Fix 0.2): frisch aus dem Kerzen-
+        Puffer gerechnet, Fallback auf den letzten 15-min-Snapshot."""
+        scanner = getattr(self.engine, "scanner", None) if self.engine else None
+        feats = compute_features(scanner.candle_buffer.get(symbol, []) if scanner else [])
+        if feats:
+            return {"ts": _now_iso(), "source": "live", "features": feats}
+        snap = self.snapshots.get(symbol)
+        if snap and snap.get("features"):
+            return {"ts": snap.get("ts"), "source": "last_snapshot",
+                    "features": dict(snap["features"])}
+        return None
+
     async def run_check(self, manual: bool = False) -> Dict:
         cfg = self._cfg()
         if not manual and not cfg.get("enabled", True):
