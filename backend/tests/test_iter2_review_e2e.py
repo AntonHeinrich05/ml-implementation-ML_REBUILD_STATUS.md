@@ -15,7 +15,7 @@ import os as _os
 _ADMIN_PW = _os.environ.get("ADMIN_PASSWORD") or _read_admin_password() or "Dean06Greif!/Admin"
 
 
-BASE = "https://krypto-refactor.preview.emergentagent.com"
+BASE = "https://daytrader-ml.preview.emergentagent.com"
 
 @pytest.fixture(scope="module")
 def token():

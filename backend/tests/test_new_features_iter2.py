@@ -18,7 +18,7 @@ import pytest
 import requests
 
 BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL")
-            or "https://daytrader-enhance.preview.emergentagent.com").rstrip("/")
+            or "https://daytrader-ml.preview.emergentagent.com").rstrip("/")
 
 
 @pytest.fixture(scope="session")

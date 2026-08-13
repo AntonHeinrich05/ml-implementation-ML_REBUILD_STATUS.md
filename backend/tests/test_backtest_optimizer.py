@@ -7,7 +7,7 @@ import time
 import pytest
 import requests
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://algo-refiner.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://daytrader-ml.preview.emergentagent.com").rstrip("/")
 
 NEW_STRATEGIES = {"macd_rsi_momentum", "bollinger_squeeze", "vwap_reversion", "stoch_reversal"}
 

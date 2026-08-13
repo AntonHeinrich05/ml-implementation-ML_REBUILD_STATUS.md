@@ -9,7 +9,7 @@ import requests
 
 BASE_URL = os.environ.get(
     "REACT_APP_BACKEND_URL",
-    "https://ai-trading-polish.preview.emergentagent.com",
+    "https://daytrader-ml.preview.emergentagent.com",
 ).rstrip("/")
 ADMIN_USER = os.environ.get("ADMIN_USER", "Admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Dean06Greif!/Admin")
