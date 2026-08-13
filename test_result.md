@@ -147,11 +147,12 @@ frontend: []
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 14
+  test_sequence: 15
 
 test_plan:
   current_focus:
-    - "Fix 0.4: prompt_version an jeder ai_decision"
+    - "Fix 0.5: Ergebnis-Wahrheit vereinheitlicht (realized_pnl-Vorzeichen kanonisch)"
+    - "ai_rewards-Fix (RCA Prod leer): lueckenfuellender Backfill + Entry-Regime + Endpoint"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -176,3 +177,97 @@ agent_communication:
       analysis/variant/master/master_v/combined, run_analysis schreibt prompt_version an 
       jede ai_decision (Zeile 1740 in ai_engine.py). Backend laeuft stabil, keine Logs-Fehler. 
       Task kann als erfolgreich abgeschlossen markiert werden.
+
+  - task: "Fix 0.5: Ergebnis-Wahrheit vereinheitlicht (realized_pnl-Vorzeichen kanonisch)"
+    implemented: true
+    working: true
+    file: "backend/services/bitunix_trade.py (_after_close), backend/core/pipeline.py (evaluate_open_signals), backend/services/ai_learning.py (sync_outcomes), backend/scripts/migrate_0_5_result_truth.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: >
+          _after_close schreibt Trade-Ergebnis (Vorzeichen realized_pnl inkl. Fees) kanonisch ans
+          Signal (result_source=trade_pnl, trade_id); evaluate_open_signals ueberschreibt
+          trade-gelabelte Signale NICHT mehr (Filter result_source!=trade_pnl, labelt Rest
+          tp1_touch); sync_outcomes: Trade-Branch setzt outcome kanonisch, tp1-Branch stuft
+          trade_pnl-Outcomes nie zurueck. Migrationsskript mit Dry-Run (Default) + --apply
+          (verweigert HART gegen PROD_MONGO_URL); Prod-Dry-Run gelaufen: 96 Signale wuerden
+          kanonisiert (Flips: 15 win->loss, 6 loss->win, 27 unlabeled->Label), 28 Decisions.
+          Isolierter Test /app/tests/test_fix_0_5_result_truth.py: 5 PASS.
+      - working: true
+        agent: "testing"
+        comment: >
+          ALLE 5 TESTS BESTANDEN. Referenztest test_fix_0_5_result_truth.py: (1) _after_close 
+          schreibt Trade-Ergebnis kanonisch ans Signal (win/tp1 -> loss/trade_pnl bei negativem 
+          realized_pnl). (2) evaluate_open_signals respektiert trade_pnl-Labels (Filter 
+          result_source!=trade_pnl), labelt nur Rest als tp1_touch. (3) sync_outcomes: 
+          trade_pnl-Outcomes gewinnen immer, tp1-Branch stuft nie zurueck. (4) Migrationsskript 
+          Dry-Run schreibt nichts, --apply migriert korrekt auf lokaler DB. (5) --prod --apply 
+          wird HART verweigert (Fehlermeldung: "ABBRUCH: --prod zusammen mit --apply ist verboten"). 
+          Migrationsskript Dry-Run auf lokaler DB erfolgreich (1 Signal schon kanonisch). 
+          Keine Fehler in Backend-Logs. Fix 0.5 funktioniert vollstaendig und korrekt.
+  - task: "ai_rewards-Fix (RCA Prod leer): lueckenfuellender Backfill + Entry-Regime + Endpoint"
+    implemented: true
+    working: true
+    file: "backend/services/ai_rewards.py, backend/routers/ai.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: >
+          RCA: In Prod wurde am 13.08. 07:03 UTC DELETE /api/ai/rewards ausgefuehrt (cleared_at
+          gesetzt) -> Auto-Backfill dauerhaft aus; alle 28 KI-Trades schlossen davor; Hook selbst
+          funktioniert (in Dev bewiesen). Fix: backfill_missing() fuellt Luecken idempotent
+          (nur Trades nach cleared_at; include_cleared=True hebt Sperre auf), ensure_backfill =
+          rate-limitierter Wrapper; _regime_for prio: entry_market_snapshot (Fix 0.2) > Snapshot
+          <= closed_at > Live-Observer (P1 Tech-Debt geloest). Neuer Admin-Endpoint
+          POST /api/ai/rewards/backfill?include_cleared=true (401 ohne Auth verifiziert).
+          Isolierter Test /app/tests/test_fix_rewards_backfill.py: 4 PASS.
+          Hinweis: tests/test_iter3_ai_improvements.py::test_ai_rewards_seed_data ist
+          daten-abhaengig (erwartet >=5 geseedete Trades, frische Dev-DB hat 1) - failt auch
+          mit altem Code, KEINE Regression.
+      - working: true
+        agent: "testing"
+        comment: >
+          ALLE 4 TESTS BESTANDEN. Referenztest test_fix_rewards_backfill.py: (1) backfill_missing 
+          fuellt Luecken idempotent (nur Trades ohne Reward-Eintrag). (2) cleared_at wird 
+          respektiert (alte Trades vor cleared_at bleiben unbewertet). (3) include_cleared=True 
+          hebt Sperre auf und bewertet auch historische Trades. (4) Regime kommt korrekt vom 
+          Entry-Snapshot (trend_up), nicht vom Live-Observer. API-Tests: GET /api/ai/rewards 
+          liefert 200 mit allen erforderlichen Keys (history: 1 item, by_regime: 1 item, 
+          summary mit trades/total/avg/trend/days). POST /api/ai/rewards/backfill ohne Auth 
+          liefert korrekt 401. POST /api/ai/rewards/backfill mit Admin-Auth (Login via 
+          /api/auth/login) liefert 200 mit {"status":"success","rewarded":0,"include_cleared":false} 
+          (idempotent, da bereits bewertet). Regression: GET /api/ai/status liefert 200. 
+          Pytest-Suite: 42 passed, 1 failed (test_ai_rewards_seed_data - bekannter 
+          daten-abhaengiger Fail, KEINE Regression). Keine Fehler in Backend-Logs. 
+          ai_rewards-Fix funktioniert vollstaendig und korrekt.
+
+agent_communication:
+  - agent: "main"
+    message: >
+      Bitte Fix 0.5 + ai_rewards-Fix testen (nur Backend). Referenz-Tests (beide gruen):
+      python /app/tests/test_fix_0_5_result_truth.py und python /app/tests/test_fix_rewards_backfill.py.
+      Zusaetzlich API: GET /api/ai/rewards (200, keys history/by_regime/summary),
+      POST /api/ai/rewards/backfill ohne Auth -> 401, mit Admin-Login (Credentials in
+      /app/memory/test_credentials.md, Login via POST /api/auth/login o.ae. - Route pruefen) -> 200.
+      LEITPLANKEN: PROD_MONGO_URL NIE beschreiben (nur lesen); KI Trader nicht aktivieren;
+      Migrationsskript nur mit Default-Dry-Run oder --apply auf LOKALE DB ausfuehren.
+      Pre-existing/daten-abhaengige Fails (test_ai_team_api, test_ai_team_regression,
+      test_regime_engine, test_ai_lab*, test_iter_ai_supervisor_auto*, test_iter3 seed_data,
+      test_ai_trader_iter10 learn_run) NICHT als Regression werten.
+  - agent: "testing"
+    message: >
+      BEIDE FIXES VOLLSTAENDIG GETESTET UND BESTANDEN. Fix 0.5 (Ergebnis-Wahrheit): Alle 5 
+      Referenztests PASS, Migrationsskript funktioniert korrekt (Dry-Run default, --prod --apply 
+      wird hart verweigert). ai_rewards-Fix: Alle 4 Referenztests PASS, alle API-Endpoints 
+      funktionieren korrekt (GET /api/ai/rewards: 200 mit history/by_regime/summary; 
+      POST /api/ai/rewards/backfill: 401 ohne Auth, 200 mit Admin-Auth). Regression-Tests: 
+      /api/ai/status liefert 200, pytest-Suite 42 passed (1 bekannter daten-abhaengiger Fail), 
+      Backend-Logs sauber. Keine kritischen Fehler gefunden. Beide Fixes sind produktionsreif.
+

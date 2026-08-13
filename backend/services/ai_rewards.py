@@ -80,10 +80,14 @@ def compute_reward(trade: Dict, decision: Optional[Dict] = None) -> Dict:
 
 
 async def _regime_for(db, symbol: str, trade: Dict) -> Optional[str]:
-    """Markt-Regime zum Trade – aus dem Markt-Beobachter (live) oder den Snapshots."""
+    """Markt-Regime zum Trade. Prio (Fix ai_rewards-RCA + P1 Tech-Debt):
+    1) Entry-Regime direkt vom Trade (entry_market_snapshot, Fix 0.2) –
+       das ML-relevante Regime im Entscheidungs-Moment,
+    2) historischer 15-min-Snapshot <= closed_at (korrekt für Backfill),
+    3) Live-Beobachter (nur Notnagel für frisch geschlossene Trades)."""
     try:
-        from services.ai_market_observer import market_observer
-        r = (market_observer.features_for(symbol) or {}).get("regime")
+        r = ((trade.get("entry_market_snapshot") or {}).get("features")
+             or {}).get("regime")
         if r:
             return str(r)
     except Exception:
@@ -94,7 +98,15 @@ async def _regime_for(db, symbol: str, trade: Dict) -> Optional[str]:
             {"symbol": symbol, "ts": {"$lte": ref}}).sort("ts", -1).limit(1).to_list(1)
         if snap:
             r = (snap[0].get("features") or {}).get("regime")
-            return str(r) if r else None
+            if r:
+                return str(r)
+    except Exception:
+        pass
+    try:
+        from services.ai_market_observer import market_observer
+        r = (market_observer.features_for(symbol) or {}).get("regime")
+        if r:
+            return str(r)
     except Exception:
         pass
     return None
@@ -125,38 +137,59 @@ async def on_trade_closed(db, trade: Dict) -> Optional[Dict]:
         return None
 
 
+async def backfill_missing(db, include_cleared: bool = False) -> int:
+    """Lückenfüllender Backfill (RCA 'ai_rewards leer', 2026-08-13): bewertet
+    ALLE geschlossenen KI-Trades, die noch keinen Reward-Eintrag haben –
+    idempotent (Dedupe über trade_id in on_trade_closed). Repariert damit auch
+    einzelne Hook-Ausfälle statt nur den 'Collection komplett leer'-Fall.
+
+    Ein bewusstes 'Belohnungsdaten löschen' des Traders (cleared_at) wird
+    respektiert: nur Trades mit closed_at NACH cleared_at werden nachbewertet.
+    include_cleared=True hebt die Löschung auf (cleared_at wird entfernt) und
+    bewertet auch die historischen Trades neu (Admin-Endpoint)."""
+    st = await db.settings.find_one({"_id": "ai_rewards_state"}) or {}
+    cleared_at = st.get("cleared_at")
+    if include_cleared and cleared_at:
+        await db.settings.update_one({"_id": "ai_rewards_state"},
+                                     {"$unset": {"cleared_at": ""}})
+        logger.info("Reward-Backfill: cleared_at aufgehoben (include_cleared)")
+        cleared_at = None
+    flt = {"strategy_id": "ai_trader", "status": "closed"}
+    if cleared_at:
+        flt["closed_at"] = {"$gt": cleared_at}
+    have = {r.get("trade_id") async for r in
+            db.ai_rewards.find({}, {"trade_id": 1, "_id": 0})}
+    trades = await db.auto_trades.find(flt).sort("closed_at", 1).to_list(1000)
+    n = 0
+    for t in trades:
+        if t.get("id") in have:
+            continue
+        if await on_trade_closed(db, t):
+            n += 1
+    if n:
+        logger.info(f"Reward-Backfill: {n} geschlossene KI-Trades bewertet")
+    return n
+
+
 async def ensure_backfill(db) -> int:
-    """Einmalig: bereits geschlossene KI-Trades rückwirkend bewerten
-    (Re-Check max. alle 10 Minuten, solange noch keine Rewards existieren)."""
+    """Periodischer Lücken-Check (max. alle 10 Minuten), respektiert cleared_at."""
     global _backfill_ts
     import time as _t
     if _t.time() - _backfill_ts < 600:
         return 0
     _backfill_ts = _t.time()
     try:
-        if await db.ai_rewards.count_documents({}) > 0:
-            return 0
-        st = await db.settings.find_one({"_id": "ai_rewards_state"}) or {}
-        if st.get("cleared_at"):
-            return 0  # Trader hat die Daten bewusst gelöscht -> kein Auto-Backfill
-        trades = await db.auto_trades.find(
-            {"strategy_id": "ai_trader", "status": "closed"}
-        ).sort("closed_at", 1).to_list(1000)
-        n = 0
-        for t in trades:
-            if await on_trade_closed(db, t):
-                n += 1
-        if n:
-            logger.info(f"Reward-Backfill: {n} geschlossene KI-Trades bewertet")
-        return n
+        return await backfill_missing(db, include_cleared=False)
     except Exception as e:
         logger.warning(f"Reward-Backfill fehlgeschlagen: {e}")
         return 0
 
 
 async def clear(db) -> int:
-    """Alle Belohnungsdaten löschen (Backfill bleibt danach aus, neue Trades
-    werden weiterhin normal bewertet)."""
+    """Alle Belohnungsdaten löschen. Historische Trades vor dem Löschzeitpunkt
+    werden danach NICHT mehr auto-backfilled (cleared_at); neue Trades werden
+    weiterhin normal bewertet. Aufhebbar via POST /api/ai/rewards/backfill
+    mit include_cleared=true."""
     res = await db.ai_rewards.delete_many({})
     await db.settings.update_one({"_id": "ai_rewards_state"},
                                  {"$set": {"cleared_at": _now_iso()}}, upsert=True)

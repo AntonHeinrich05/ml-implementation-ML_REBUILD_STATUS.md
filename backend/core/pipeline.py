@@ -180,8 +180,17 @@ async def evaluate_open_signals(symbol: str, price: float):
             elif price >= ev["sl"]:
                 result = "loss"
         if result:
-            await state.db.signals.update_one({"id": ev["id"]}, {"$set": {"result": result, "status": "closed"}})
-            await update_performance({"symbol": symbol, "strategy_id": ev["strategy_id"], "type": ev["type"]}, result=result)
+            # Fix 0.5: kanonische Trade-Wahrheit (result_source=trade_pnl,
+            # gesetzt beim Trade-Close in bitunix_trade._after_close) hat
+            # Vorrang – TP1-Touch überschreibt sie NICHT. matched==0 =>
+            # Signal ist bereits trade-gelabelt -> Tracking beenden, ohne
+            # die TP1-Touch-Performance doppelt/widersprüchlich zu zählen.
+            res = await state.db.signals.update_one(
+                {"id": ev["id"], "result_source": {"$ne": "trade_pnl"}},
+                {"$set": {"result": result, "status": "closed",
+                          "result_source": "tp1_touch"}})
+            if res.matched_count > 0:
+                await update_performance({"symbol": symbol, "strategy_id": ev["strategy_id"], "type": ev["type"]}, result=result)
         else:
             remaining.append(ev)
     open_signal_evals[:] = remaining

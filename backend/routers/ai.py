@@ -99,6 +99,19 @@ async def ai_rewards_clear(_: bool = Depends(require_admin)):
     return {"status": "success", "deleted": deleted}
 
 
+@router.post("/api/ai/rewards/backfill")
+async def ai_rewards_backfill(include_cleared: bool = False,
+                              _: bool = Depends(require_admin)):
+    """Fehlende Rewards für geschlossene KI-Trades nachbewerten (idempotent).
+    include_cleared=true hebt eine frühere Löschung (cleared_at) auf und
+    bewertet auch die historischen Trades vor dem Löschzeitpunkt."""
+    from services import ai_rewards
+    n = await ai_rewards.backfill_missing(ai_engine.db,
+                                          include_cleared=include_cleared)
+    return {"status": "success", "rewarded": n,
+            "include_cleared": include_cleared}
+
+
 def _skipped_wish_items(doc: Dict) -> list:
     """Zurückgestellte Lektions-Wünsche als Objekte (mit stabiler id).
     Alt-Format (reine Strings) wird on-the-fly konvertiert."""

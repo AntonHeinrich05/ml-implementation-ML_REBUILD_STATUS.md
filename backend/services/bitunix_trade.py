@@ -1643,6 +1643,21 @@ class AutoTradeManager:
 
     async def _after_close(self, t: Dict):
         """Nach jedem Close: Kill-Switch-Zähler + Telegram-Meldung (Toggle)."""
+        # Fix 0.5: Ergebnis-Wahrheit vereinheitlichen. Der Trade kennt das
+        # KANONISCHE Ergebnis (Vorzeichen realized_pnl inkl. Fees) -> ans
+        # verknüpfte Signal zurückschreiben. TP1-Touch-Labels (pipeline.
+        # evaluate_open_signals) dürfen das nie mehr überschreiben.
+        try:
+            if t.get("signal_id") and t.get("result"):
+                await self.db.signals.update_one(
+                    {"id": t["signal_id"]},
+                    {"$set": {"result": t["result"], "status": "closed",
+                              "result_source": "trade_pnl",
+                              "trade_id": t.get("id"),
+                              "result_ts": t.get("closed_at")
+                              or datetime.now(timezone.utc).isoformat()}})
+        except Exception as e:
+            logger.warning(f"signal result sync (trade_pnl) failed: {e}")
         try:
             from services import notifications, trade_guard
             pnl = float(t.get("realized_pnl") or 0)

@@ -236,9 +236,18 @@ class AILearning:
             }).limit(200).to_list(200)
             for s in sigs:
                 if s.get("id"):
+                    # Fix 0.5: outcome_source mitschreiben; ein bereits
+                    # trade-gelabeltes Outcome (kanonisch) nie durch
+                    # TP1-Touch zurückstufen.
+                    src = s.get("result_source") or "tp1_touch"
+                    flt = {"signal_id": s["id"]}
+                    if src != "trade_pnl":
+                        flt["outcome_source"] = {"$ne": "trade_pnl"}
                     await self.db.ai_decisions.update_many(
-                        {"signal_id": s["id"]},
-                        {"$set": {"outcome": s.get("result"), "outcome_ts": _now_iso()}})
+                        flt,
+                        {"$set": {"outcome": s.get("result"),
+                                  "outcome_source": src,
+                                  "outcome_ts": _now_iso()}})
                     await self.db.signals.update_one(
                         {"id": s["id"]}, {"$set": {"ai_learn_synced": True}})
         except Exception as e:
@@ -254,11 +263,17 @@ class AILearning:
                 await self.db.auto_trades.update_one(
                     {"id": t["id"]}, {"$set": {"ai_learn_synced": True}})
                 if t.get("signal_id"):
+                    # Fix 0.5: Trade-Ergebnis ist die kanonische Wahrheit ->
+                    # setzt outcome IMMER (überschreibt TP1-Touch-Label).
+                    upd = {"trade_pnl": t.get("realized_pnl"),
+                           "trade_mode": t.get("mode"),
+                           "trade_closed_at": t.get("closed_at")}
+                    if t.get("result") in ("win", "loss", "breakeven"):
+                        upd.update({"outcome": t["result"],
+                                    "outcome_source": "trade_pnl",
+                                    "outcome_ts": _now_iso()})
                     await self.db.ai_decisions.update_many(
-                        {"signal_id": t["signal_id"]},
-                        {"$set": {"trade_pnl": t.get("realized_pnl"),
-                                  "trade_mode": t.get("mode"),
-                                  "trade_closed_at": t.get("closed_at")}})
+                        {"signal_id": t["signal_id"]}, {"$set": upd})
                 t.pop("_id", None)
                 new_trades.append(t)
         except Exception as e:

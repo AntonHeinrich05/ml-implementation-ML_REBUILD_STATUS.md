@@ -2,8 +2,8 @@
 
 ## Aktueller Stand (Datum: 2026-08-13)
 - Aktive Phase: Phase 0 (Fixes vor jedem ML-Training)
-- Aktueller Schritt: 0.1–0.4 erledigt, als Nächstes 0.5
-- % geschafft grob: 20%
+- Aktueller Schritt: 0.1–0.5 erledigt + ai_rewards-RCA/-Fix, als Nächstes 0.6
+- % geschafft grob: 30%
 - Neuer Agent hat übernommen (2. Handover): Repo neu geklont, Umgebung eingerichtet,
   User-.env erneut erhalten und selektiv übernommen (wie unten), Prod-Lesezugriff verifiziert
   (167 auto_trades, ~36.100 ai_decisions).
@@ -83,16 +83,46 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
   gemocktem LLM → Decision-Doc trägt prompt_version) + pytest -k "master_prompt or prompt"
   49 passed; 5 Fails in test_ai_team_api/regression identisch ohne Änderungen (git stash
   verifiziert, pre-existing/umgebungsbedingt).
+- [0.5] Ergebnis-Wahrheit vereinheitlicht — 2026-08-13 — kanonisch = Vorzeichen
+  auto_trades.realized_pnl (inkl. Fees, wird beim Close ohnehin so klassifiziert):
+  `services/bitunix_trade.py` `_after_close` (EIN Hook, alle 5 Close-Pfade laufen durch)
+  schreibt result kanonisch ans Signal (result_source=trade_pnl, trade_id, result_ts);
+  `core/pipeline.py` evaluate_open_signals überschreibt trade-gelabelte Signale nie mehr
+  (Update-Filter result_source!=trade_pnl; TP1-Touch-Labels bekommen result_source=tp1_touch;
+  update_performance nur noch wenn wirklich gelabelt wurde); `services/ai_learning.py`
+  sync_outcomes: Trade-Branch setzt outcome kanonisch (outcome_source=trade_pnl, gewinnt
+  immer), tp1-Branch stuft nie zurück. Migration: `backend/scripts/migrate_0_5_result_truth.py`
+  (Dry-Run Default, --apply verweigert HART gegen PROD_MONGO_URL; Prod-Migration später auf
+  Render ausführen: dort ist MONGO_URL die Prod-DB). PROD-DRY-RUN-ERGEBNIS (echt, nur lesend):
+  96 Signale → kanonisch (Flips: 15 win→loss!, 6 loss→win, 27 unlabeled→Label), 28 Decisions
+  (7 Flips, 7 neue Labels), Backfill result_source: 656 Signale / 293 Decisions tp1_touch.
+  Getestet: /app/tests/test_fix_0_5_result_truth.py (5 PASS inkl. Prod-Schreibschutz).
+- [ai_rewards-RCA + Fix] — 2026-08-13 — URSACHE Prod leer: (a) am 13.08. 07:03 UTC wurde
+  DELETE /api/ai/rewards ausgeführt (settings.ai_rewards_state.cleared_at gesetzt; Admin-only —
+  vermutlich User im Lern-Panel, beim User nachgefragt), alle 28 KI-Trades schlossen 11.–12.08.
+  DAVOR, seither kein Close mehr; (b) Alt-Backfill lief nur bei KOMPLETT leerer Collection und
+  nie nach cleared_at → Lücken für immer. Hook selbst funktioniert (Dev-Beweis: Close → Reward).
+  FIX `services/ai_rewards.py`: backfill_missing() lückenfüllend + idempotent (Dedupe trade_id),
+  respektiert cleared_at (nur Trades danach), include_cleared=True hebt Sperre auf und bewertet
+  historisch; ensure_backfill = 10-min-Wrapper; _regime_for-Priorität jetzt
+  entry_market_snapshot (Entry-Regime, Fix 0.2) > Snapshot<=closed_at > Live-Observer
+  (P1 Tech-Debt "Regime zum Close-Zeitpunkt" gelöst). Neuer Endpoint
+  POST /api/ai/rewards/backfill?include_cleared=true (require_admin; für Prod: nach Deploy
+  einmal aufrufen → bewertet die 28 historischen KI-Trades nach).
+  Getestet: /app/tests/test_fix_rewards_backfill.py (4 PASS).
 
 ## In Arbeit
 - (nichts)
 
 ## Als Nächstes
-- [0.5] Ergebnis-Wahrheit vereinheitlichen (kanonisch: Vorzeichen realized_pnl inkl. Fees)
-  + Migration — Prod-Zugang lesend vorhanden, Migration kann gegen Prod-Kopie geplant werden.
-- Danach [0.6] Candle-Cache: User hat KEINE Render Persistent Disk → /tmp bleibt flüchtig;
+- [0.6] Candle-Cache: User hat KEINE Render Persistent Disk → /tmp bleibt flüchtig;
   Alternativen bewerten (a: Rebuild-on-Boot akzeptieren + Backfill, b: Kerzen komprimiert in
   Mongo persistieren — Achtung Gratis-Tier 512 MB, c: Hybrid). Kosten-Nutzen vor Umbau!
+- Prod-Migration 0.5 nach nächstem Render-Deploy: auf Render
+  `python scripts/migrate_0_5_result_truth.py` (Dry-Run prüfen) → `--apply`;
+  danach POST /api/ai/rewards/backfill?include_cleared=true (28 KI-Trades nachbewerten,
+  Reihenfolge wichtig: erst Migration, dann Backfill, damit Rewards die kanonischen
+  Ergebnisse nutzen). Nur nach User-Freigabe!
 
 ## Noch nicht getestet (Testing-Backlog)
 - (leer)
@@ -105,24 +135,29 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
 - ML-Modell v1: KRYPTO-ONLY ✓
 
 ## Offene Entscheidungen des Users
-- (aktuell keine)
+- Hat der User am 13.08. ~09:03 deutscher Zeit im Lern-Panel "Belohnungsdaten löschen"
+  geklickt? (RCA ai_rewards; ändert nichts am Fix, nur zur Bestätigung der Ursache)
+- Freigabe für Prod-Migration 0.5 + Reward-Backfill nach nächstem Render-Deploy
+  (Reihenfolge siehe "Als Nächstes")
 
 ## Bekannte Baustellen / Tech-Debt
 - Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
   sauber lösbar im ML-Dataset-Builder (candle_cache-basiertes Nach-Labeling)
-- 3 Ergebnis-Wahrheiten (signals.result TP1-Touch / auto_trades.realized_pnl / ai_decisions.outcome) — P0 (=0.5)
+- 3 Ergebnis-Wahrheiten — ERLEDIGT durch 0.5 (2026-08-13); Prod-Daten-Migration steht noch aus
 - Swing-Signale bleiben unlabeled — ERLEDIGT durch 0.3 (2026-08-13)
 - ML-Labor: geshuffelte StratifiedKFold auf Zeitreihen, MIN_SAMPLES=40, kein Holdout, Platzhalter-Features,
   Modell ohne Versionierung überschrieben (`services/ai_ml_lab.py`) — P0, wird durch Neubau ersetzt
 - Zwei Regime-Welten ohne Brücke (Observer classify_regime vs. regime_engine v2) — P1 (=0.7)
-- Regime an Rewards zum Close- statt Entry-Zeitpunkt (`ai_rewards._regime_for`) — P1, löst sich mit 0.2
+- Regime an Rewards zum Close- statt Entry-Zeitpunkt — ERLEDIGT mit ai_rewards-Fix
+  (2026-08-13): _regime_for bevorzugt jetzt entry_market_snapshot
 - ai_decisions ohne Index (ts, signal_id) — P2, beim nächsten indexes.py-Anfassen mitnehmen
 - ai_engine.py 3171-Zeilen-Gott-Objekt — P2, nur bei Gelegenheit entflechten, kein Selbstzweck
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war 0.4 (prompt_version an jede ai_decision, getestet). Der nächste geplante
-Schritt ist 0.5 (Ergebnis-Wahrheit vereinheitlichen + Migration).
+Der letzte Schritt war 0.5 (Ergebnis-Wahrheit, getestet) + ai_rewards-RCA/-Fix (getestet).
+Der nächste geplante Schritt ist 0.6 (Candle-Cache ohne Persistent Disk) sowie — nach
+User-Freigabe — die Prod-Migration 0.5 + Reward-Backfill nach dem nächsten Render-Deploy.
 Es gibt keine offenen ungetesteten Änderungen.
 PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
 "🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
