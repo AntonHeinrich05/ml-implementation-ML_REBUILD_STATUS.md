@@ -51,6 +51,8 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - Auf Render nutzt der User seine echte env (unverändert kompatibel)
 
 ## ML-Umbau Fortsetzung (14.08., 3. Handover)
+- Phase 3 = Fix 0.6 ERLEDIGT (14.08.): Rebuild-on-Boot Candle-Backfill (services/boot_backfill.py, non-blocking, 22 Symbole × 14d in ~3 Min, 0 Fehler), Downtime-Signal-Labeling (P1-Tech-Debt geschlossen, trade_pnl-Vorrang), Audit-Log für Löschungen (core/audit.py, GET /api/audit-log, Anzeige im Clear-Modal). Tests: 9 Unit + 14 API + Frontend 100%.
+- RCA Trade-Schwund 167→96: analytics/clear ("Verlauf löschen") am 13.08. für Zeitraum 11.–12.08., nur mit Admin-Login möglich → Kumpel sehr wahrscheinlich; kein Deploy-Nebeneffekt. Details in ML_REBUILD_STATUS.md.
 - Repo 14.8-timeframe-Update-try nach /app übernommen (alle Fixes 0.1–0.5 + ai_rewards-Fix enthalten), .env selektiv (LLM-Keys, ADMIN, PROD_MONGO_URL nur lesend; Bitunix/Telegram/Supabase bewusst NICHT), App lauffähig verifiziert (Health, Admin-Login, Frontend, Prod-Lesezugriff).
 - Phase 2 dokumentiert in /app/memory/ML_REBUILD_STATUS.md: Prod-Freigabe (Migration 0.5 → --apply → Reward-Backfill, Reihenfolge zwingend), RCA-Notiz (User hat nicht gelöscht, Ursache unbestätigt), Gate-Aktivierungskriterium (4 Wochen, ≥150 Entscheidungen, 3 Kriterien gleichzeitig).
 - Auffälligkeit Prod (14.08.): auto_trades 167→96 (71 Trades weg), ai_rewards=3 (Hook zeichnet live auf).

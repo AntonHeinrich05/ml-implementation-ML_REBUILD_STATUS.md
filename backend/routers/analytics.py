@@ -4,9 +4,10 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from core import state
+from core.audit import log_action
 from core.auth import require_admin
 from core.config import BERLIN
 from core.state import scanner, open_signal_evals
@@ -238,7 +239,8 @@ async def clear_analytics_preview(body: Dict):
 
 
 @router.post("/api/analytics/clear")
-async def clear_analytics(body: Dict, _: bool = Depends(require_admin)):
+async def clear_analytics(body: Dict, request: Request,
+                          _: bool = Depends(require_admin)):
     """Delete analysis data (signals, performance, daily analytics, trades).
     range: 'hour' | '24h' | '7d' | '4w' | 'all'
     scope: 'all' (alles) | 'coin' (nur symbol) | 'coin_strategy' (symbol + strategy_id)
@@ -261,6 +263,8 @@ async def clear_analytics(body: Dict, _: bool = Depends(require_admin)):
         open_signal_evals.clear()
         for sym in list(scanner.rule_states.keys()):
             scanner.rule_states[sym] = {}
+        await log_action(request, "analytics_clear",
+                         {"range": rng, "scope": scope, "deleted": deleted})
         await broadcast({"type": "analytics_cleared", "range": rng, "scope": scope})
         return {"status": "success", "range": rng, "scope": scope, "deleted": deleted}
 
@@ -297,6 +301,9 @@ async def clear_analytics(body: Dict, _: bool = Depends(require_admin)):
     # drop in-memory evals whose signal was removed
     remaining_ids = {s["id"] for s in await state.db.signals.find({}, {"id": 1}).to_list(200000)}
     open_signal_evals[:] = [ev for ev in open_signal_evals if ev["id"] in remaining_ids]
+    await log_action(request, "analytics_clear",
+                     {"range": rng, "scope": scope, "symbol": symbol,
+                      "strategy_id": strategy_id, "deleted": deleted})
     await broadcast({"type": "analytics_cleared", "range": rng, "scope": scope})
     return {"status": "success", "range": rng, "scope": scope, "deleted": deleted}
 

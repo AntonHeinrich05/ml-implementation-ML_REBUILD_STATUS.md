@@ -2,9 +2,9 @@
 
 ## Aktueller Stand (Datum: 2026-08-14)
 - Aktive Phase: Phase 0 (Fixes vor jedem ML-Training)
-- Aktueller Schritt: 0.1–0.5 erledigt + ai_rewards-RCA/-Fix; Setup 3. Handover abgeschlossen;
-  als Nächstes 0.6 (Rebuild-on-Boot, vom User freigegebene Lösung)
-- % geschafft grob: 30%
+- Aktueller Schritt: 0.6 ERLEDIGT (Rebuild-on-Boot Candle-Backfill + Downtime-Labeling
+  + Audit-Log/Lösch-Schutz); als Nächstes Phase 4 (Paper-Datensammel-Modus, nach Freigabe)
+- % geschafft grob: 40%
 - 3. Handover (2026-08-14): Repo https://github.com/dean06greif-ai/14.8-timeframe-Update-try
   nach /app geklont (enthält alle Fixes 0.1–0.5 + ai_rewards-Fix verifiziert), .env selektiv
   übernommen (wie unten), App lauffähig (Backend healthy, Admin-Login ok, Frontend lädt).
@@ -120,14 +120,52 @@ Verbote: Paper/Live/Backtest-Trades mischen, geshuffelte CV, Look-Ahead, Deep Le
 ## In Arbeit
 - (nichts)
 
+## Fix 0.6 ERLEDIGT (14.08.) — Candle-Cache Render-Neustart-fest + Lösch-Schutz
+- Rebuild-on-Boot: `services/boot_backfill.py`, gestartet non-blocking in server.py
+  (nach open_signal_evals-Rehydrierung). Lädt beim Boot 14 Tage 1m-Kerzen je Symbol
+  (BOOT_BACKFILL_DAYS, Pause BOOT_BACKFILL_PAUSE=1.5s, abschaltbar BOOT_BACKFILL_ENABLED=0).
+  Priorität: Symbole mit offenen Signal-Evals/Trades → TOP_10_COINS → Rest. Rate-limit-
+  sicher (sequenziell + history_sources-Pacing). Kein Mongo-Kerzen-Store (512-MB-Budget).
+- P1-Tech-Debt GESCHLOSSEN: Downtime-Labeling. Signale, deren TP1/SL während einer
+  Downtime erreicht wurde, werden aus dem nachgeladenen Kerzenpfad gelabelt
+  (result_source=tp1_touch, result_backfilled=true). trade_pnl (kanonische Wahrheit)
+  wird NIE überschrieben; bereits gelabelte Signale nie angefasst. Ambiguität
+  (TP1+SL in derselben 1m-Kerze) → konservativ loss + result_ambiguous=true
+  (ML kann diese Labels ausschließen).
+- Lösch-Schutz/Audit-Log: `core/audit.py` + Collection audit_log (Index audit_ts).
+  Protokolliert: analytics_clear (Range/Scope/Anzahl), ai_rewards_clear, ai_chat_clear,
+  strategy_delete — je mit ts/user/IP/Browser. GET /api/audit-log (Admin). Frontend:
+  Clear-Modal zeigt "Letzte Löschungen (Audit-Log)"; Reward-Löschen-Confirm erwähnt Audit.
+- Endpoints: GET /api/system/boot-backfill (Status), POST /api/system/boot-backfill/run
+  (Admin, manueller Re-Run).
+- Tests: tests/test_fix_0_6_boot_backfill.py (9 grün): Label-Logik long/short/ambig/
+  Zeitfenster, DB-Labeling mit trade_pnl-Vorrang, Audit-Schreiben. E2E verifiziert:
+  Boot-Backfill lief nach Neustart (22 Symbole, 14d, 0 Fehler), Audit-Eintrag nach
+  analytics/clear, 401 ohne Admin.
+
+## 🧪 So testest du es selbst (Fix 0.6)
+1. Backend neu starten → sofort erreichbar (Backfill blockiert nicht).
+2. `GET /api/system/boot-backfill` → state running→done, symbols_done zählt hoch,
+   cache.total_candles wächst (~20.160 Kerzen/Symbol = 14 Tage).
+3. Verlauf-löschen-Dialog (Analytics → Papierkorb): unten erscheint
+   "Letzte Löschungen (Audit-Log)" mit Zeit/User/IP nach jeder Löschung.
+4. `GET /api/audit-log` mit Admin-Token → JSON-Liste; ohne Token → 401.
+
+## RCA Trade-Schwund Prod 167→96 (14.08., nur lesend analysiert)
+- Befund: Trades+Signale vom 11.–12.08. fehlen KOMPLETT (Tageszählung springt
+  10.08.→13.08.), ältere Trades ab 21.07. unversehrt; die 28 KI-Trades (geschlossen
+  11.–12.08.) sind darunter. ai_rewards_state.cleared_at=13.08. 07:03 UTC (= der
+  bekannte "Belohnungsdaten löschen"-Klick 09:03 deutscher Zeit).
+- Schluss: Muster passt exakt zu POST /api/analytics/clear ("Verlauf löschen") mit
+  Zeitraum 24–48h am 13.08. — KEIN Deploy-Nebeneffekt (Deploys löschen keine Mongo-
+  Daten, und der Schnitt ist zeitraum-scharf). Beide Endpoints erfordern Admin-Login
+  → jemand mit Admin-Zugang (User war es laut eigener Aussage nicht → Kumpel sehr
+  wahrscheinlich, gleicher Zeitpunkt wie Reward-Löschung).
+- Konsequenz: Ab jetzt protokolliert das Audit-Log jede Löschung (wer/wann/was/IP).
+  In Prod greift das nach dem nächsten Render-Deploy.
+
 ## Als Nächstes (Phasen-Plan, je Phase mit User-Freigabe)
-- [Phase 3 = Fix 0.6] Candle-Cache Render-Neustart-fest: ENTSCHEIDUNG GETROFFEN (User 14.08.):
-  Rebuild-on-Boot mit API-Backfill (kein großer Mongo-Kerzen-Store; Gratis-Tier 512 MB,
-  Snapshots belegen schon ~150 MB). Beim Boot Kerzen-Historie priorisiert nachladen
-  (aktive Symbole/TFs zuerst), rate-limit-sicher, non-blocking. Optionaler Mini-Hybrid
-  (nur 4h/1d komprimiert in Mongo, hartes Größen-Budget) NUR falls API-Backfill zu langsam –
-  vorher Kosten-Nutzen an User. Bonus: Backfill schließt P1-Tech-Debt (Downtime-Labeling).
-  Regressionstests: Scanner/Backtester/fast_sim identisch.
+- [Phase 3 = Fix 0.6] ✅ ERLEDIGT 14.08. (siehe Abschnitt oben)
 - [Phase 4] Paper-Datensammel-Modus: klar gekennzeichneter Modus mit lockererer Edge-Schwelle
   + mehr Symbolen AUSSCHLIESSLICH im Paper-Modus; jeder Trade bekommt data_collection=true
   (Training gewichtet separat, keine Vermischung mit Live-Verteilung). Konkrete Zahlen

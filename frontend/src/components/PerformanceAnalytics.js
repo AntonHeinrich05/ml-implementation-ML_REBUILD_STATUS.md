@@ -182,6 +182,7 @@ const PerformanceAnalytics = ({ performance, strategies = [], enabledIds = [], s
   const [showNewTrade, setShowNewTrade] = useState(false);
   const [balance, setBalance] = useState(null);
   const [showClear, setShowClear] = useState(false);
+  const [auditLog, setAuditLog] = useState([]);
   const [clearRange, setClearRange] = useState('24h');
   const [clearScope, setClearScope] = useState('all');
   const [clearPreview, setClearPreview] = useState(null);
@@ -370,6 +371,20 @@ const PerformanceAnalytics = ({ performance, strategies = [], enabledIds = [], s
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showClear, clearRange, clearScope, selectedCoin, selectedStrategy]);
+
+  // Audit-Log: wer hat wann was gelöscht (nur Admin, rein lesend)
+  useEffect(() => {
+    if (!showClear) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/audit-log?limit=8`, { headers: authHeaders() });
+        if (alive && res.ok) setAuditLog((await res.json()).entries || []);
+      } catch { /* optional */ }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showClear]);
 
   const runClear = async () => {
     setClearing(true);
@@ -740,7 +755,20 @@ const PerformanceAnalytics = ({ performance, strategies = [], enabledIds = [], s
                   </>
                 )}
             </div>
-            <div className="clear-warn"><Warning size={14} weight="bold" /> Gelöschte Signale &amp; Statistiken können nicht wiederhergestellt werden.</div>
+            <div className="clear-warn"><Warning size={14} weight="bold" /> Gelöschte Signale &amp; Statistiken können nicht wiederhergestellt werden. Jede Löschung wird protokolliert (Audit-Log).</div>
+            {auditLog.length > 0 && (
+              <div className="clear-summary" data-testid="clear-audit-log" style={{ maxHeight: 110, overflowY: 'auto' }}>
+                <b>Letzte Löschungen (Audit-Log):</b>
+                {auditLog.map((a, i) => (
+                  <div key={i} style={{ opacity: 0.85, fontSize: 11, marginTop: 3 }} data-testid={`audit-entry-${i}`}>
+                    {String(a.ts || '').slice(0, 16).replace('T', ' ')} · {a.user || 'Admin'}{a.ip ? ` (${a.ip})` : ''} · {a.action}
+                    {a.details?.deleted ? ` · ${Object.values(a.details.deleted).reduce((x, y) => x + y, 0)} Einträge` : ''}
+                    {a.details?.range ? ` · ${a.details.range}/${a.details.scope}` : ''}
+                    {a.details?.strategy_id && !a.details?.range ? ` · ${a.details.strategy_id}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="clear-actions">
               <button className="clear-cancel" onClick={() => setShowClear(false)} disabled={clearing} data-testid="clear-cancel-btn">Abbrechen</button>
               <button className="clear-confirm" onClick={runClear} disabled={clearing} data-testid="clear-confirm-btn">

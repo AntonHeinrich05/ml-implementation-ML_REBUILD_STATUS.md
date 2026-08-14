@@ -25,6 +25,7 @@ INDEX_SPECS = [
     ("ai_market_snapshots", [("ts", 1)], "snapshots_ts"),
     ("analytics_daily", [("date", -1)], "analytics_daily_date"),
     ("trade_stats", [("date", -1)], "trade_stats_date"),
+    ("audit_log", [("ts", -1)], "audit_ts"),
 ]
 
 

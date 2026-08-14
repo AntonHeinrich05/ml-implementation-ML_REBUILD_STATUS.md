@@ -2,9 +2,10 @@
 import json
 from typing import Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from core.audit import log_action
 from core.auth import require_admin
 from services.ai_engine import ai_engine
 from services.ai_news_watcher import news_watcher
@@ -92,10 +93,11 @@ async def ai_rewards_data(days: int = 30):
 
 
 @router.delete("/api/ai/rewards")
-async def ai_rewards_clear(_: bool = Depends(require_admin)):
+async def ai_rewards_clear(request: Request, _: bool = Depends(require_admin)):
     """Belohnungssystem-Daten komplett löschen (mit Backfill-Sperre)."""
     from services import ai_rewards
     deleted = await ai_rewards.clear(ai_engine.db)
+    await log_action(request, "ai_rewards_clear", {"deleted": deleted})
     return {"status": "success", "deleted": deleted}
 
 
@@ -243,8 +245,9 @@ async def ai_chat(body: Dict, _: bool = Depends(require_admin)):
 
 
 @router.delete("/api/ai/chat")
-async def ai_chat_clear(_: bool = Depends(require_admin)):
+async def ai_chat_clear(request: Request, _: bool = Depends(require_admin)):
     await ai_engine.clear_chat()
+    await log_action(request, "ai_chat_clear", {})
     return {"status": "success"}
 
 

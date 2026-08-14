@@ -309,6 +309,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"open_signal_evals rehydration failed: {e}")
 
+    # ---- Fix 0.6: Candle-Cache Rebuild-on-Boot (non-blocking) ----
+    # Render hat keine Persistent Disk -> /tmp-Cache ist nach jedem Deploy leer.
+    # Backfill lädt die Kerzen-Historie im Hintergrund nach (aktive Symbole
+    # zuerst) und labelt Signale, deren TP1/SL WÄHREND der Downtime erreicht
+    # wurde (muss NACH der open_signal_evals-Rehydrierung starten).
+    from services import boot_backfill
+    asyncio.create_task(boot_backfill.run_boot_backfill())
+
     # initial analyze so rule-states are populated immediately
     for symbol in ALL_SYMBOLS:
         try:

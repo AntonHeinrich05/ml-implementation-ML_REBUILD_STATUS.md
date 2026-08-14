@@ -48,7 +48,8 @@ const AIRewardPanel = () => {
 
   const clearRewards = async () => {
     if (!window.confirm('Alle Belohnungssystem-Daten (Reward-Verlauf) unwiderruflich löschen? '
-      + 'Neue Trades werden danach wieder normal bewertet.')) return;
+      + 'Neue Trades werden danach wieder normal bewertet. '
+      + 'Die Löschung wird im Audit-Log protokolliert (wer/wann).')) return;
     try {
       const res = await fetch(`${API_URL}/api/ai/rewards`, { method: 'DELETE', headers: authHeaders() });
       const d = await res.json();

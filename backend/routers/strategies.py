@@ -4,9 +4,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from core import state
+from core.audit import log_action
 from core.auth import require_admin
 from core.config import ALL_SYMBOLS
 from core.state import scanner, autotrader, strategy_coin_toggles
@@ -263,10 +264,13 @@ async def delete_custom_strategy(strategy_id: str, _: bool = Depends(require_adm
 
 
 @router.delete("/api/strategies/{strategy_id}")
-async def delete_strategy(strategy_id: str, _: bool = Depends(require_admin)):
+async def delete_strategy(strategy_id: str, request: Request,
+                          _: bool = Depends(require_admin)):
     """Delete ANY strategy permanently. Custom => removed from DB.
     Built-in (predefined) => added to deleted_strategies so it never shows/runs."""
     is_custom = strategy_id in strategy_registry._custom_ids
+    await log_action(request, "strategy_delete", {"strategy_id": strategy_id,
+                                                  "custom": is_custom})
     if is_custom:
         await state.db.custom_strategies.delete_one({"id": strategy_id})
         strategy_registry.remove_custom(strategy_id)

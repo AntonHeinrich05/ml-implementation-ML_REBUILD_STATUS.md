@@ -202,6 +202,32 @@ async def system_cache_clear(_: bool = Depends(require_admin)):
     return {"status": "cleared", "candles_freed": before}
 
 
+@router.get("/api/system/boot-backfill")
+async def boot_backfill_status():
+    """Fix 0.6: Fortschritt des Kerzen-Backfills nach Neustart (Rebuild-on-Boot)."""
+    from services import boot_backfill
+    return boot_backfill.status()
+
+
+@router.post("/api/system/boot-backfill/run")
+async def boot_backfill_run(_: bool = Depends(require_admin)):
+    """Backfill manuell (erneut) starten – z.B. zum Testen. Läuft im Hintergrund."""
+    import asyncio
+    from services import boot_backfill
+    if boot_backfill.STATUS.get("state") == "running":
+        return {"status": "already_running", **boot_backfill.status()}
+    asyncio.create_task(boot_backfill.run_boot_backfill())
+    return {"status": "started"}
+
+
+@router.get("/api/audit-log")
+async def audit_log_list(limit: int = 50, _: bool = Depends(require_admin)):
+    """Lösch-Protokoll: wer hat wann was gelöscht (nur Admin)."""
+    docs = await state.db.audit_log.find({}, {"_id": 0}) \
+        .sort("ts", -1).to_list(min(max(limit, 1), 200))
+    return {"entries": docs}
+
+
 @router.get("/api/system/indicator-cache")
 async def indicator_cache_stats():
     """Statistiken der Indikator-Bibliothek (Deep-Test-Beschleuniger)."""
