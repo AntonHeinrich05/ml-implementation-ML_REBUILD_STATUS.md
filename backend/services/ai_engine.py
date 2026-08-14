@@ -1839,6 +1839,10 @@ class AIEngine:
                         "prompt_version": pv,
                         "entry_market_snapshot": _observer.entry_snapshot(sym),
                     }
+                    # Gate v1 (Phase 5): Shadow-Prediction nur loggen, nie blocken
+                    if action in ("LONG", "SHORT"):
+                        from services.ml_gate import ml_gate
+                        dec["gate_shadow"] = ml_gate.shadow_predict(dec)
                     self.decisions[sym] = dec
                     stored.append(dec)
                     if (action in ("LONG", "SHORT")

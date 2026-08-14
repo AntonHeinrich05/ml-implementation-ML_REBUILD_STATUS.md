@@ -72,9 +72,25 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
   Badge "DATEN" in der Trade-Karte. Erwartung: ~30–60 Paper-Trades/Tag fürs ML.
 - Tests: tests/test_phase4_collection_mode.py (7 PASS) + Regressionen grün.
 
+## ML-Umbau Fortsetzung (14.06.2026, 5. Handover — Phase 5 Gate v1 Shadow)
+- Neues Modul `services/ml_gate.py` + `routers/ml_gate.py` (/api/ml/gate/*): Meta-Labeler
+  (XGBoost, konservative Fixparams), krypto-only, Datenbasis Prod-Signale+Ghost+Decisions
+  (PROD_MONGO_URL nur lesend; auf Render = eigene DB). Purged Walk-Forward (5 Blöcke) +
+  24h-Embargo, Platt-Kalibrierung auf OOS, Brier vs. Baseline, Modelle versioniert in
+  ml_gate_models (nie überschrieben).
+- Shadow-Hook in ai_engine: jede LONG/SHORT-Decision trägt gate_shadow (p_win,
+  model_version, threshold, would_block) — blockt NIE. Kontrafaktischer Report
+  GET /api/ml/gate/report (Aktivierungskriterien + Threshold-Sweep).
+- Erstes Prod-Training: v1, 970 Samples, OOS-Brier kalibriert 0.2393 < Baseline 0.2541,
+  AUC 0.552 (ehrlich: noch schwach – Shadow-Phase sammelt Beweise, Collection-Mode
+  vergrößert Datenbasis). Indizes decisions_ts/decisions_outcome_ts ergänzt.
+- Tests: 7 Unit (test_phase5_gate_shadow.py) + 11 API (test_phase5_ml_gate_api.py,
+  Testing-Agent) = 18/18 grün (iteration_20.json, 100%). Regressionen grün.
+
 ## Backlog / Nächste Aufgaben
-- P0: Phase 5 – Gate v1 Shadow-Modus (Meta-Labeler XGBoost/LightGBM, krypto-only,
-  Purged Walk-Forward + Embargo, kontrafaktisches Logging)
+- P0: Phase 6 – Gate-Dashboard im UI (Kalibrierungs-Chart, Kriterien-Ampel, Report-
+  Endpoint existiert) + automatischer Retrain-Scheduler (nach User-Freigabe)
+- P0: User: Render-Deploy (aktiviert Phase 4+5 in Prod), danach Migration 0.5 + Reward-Backfill
 - P1: Prod-Befehle nach Deploy (Migration 0.5 Dry-Run → --apply → Reward-Backfill)
 - P1: Backfill-Fortschritt als Statusleiste im Dashboard
 - P1: Live-Verifikation der Bitunix-uPnL-Anzeige mit echtem API-Key (nur auf Render möglich)

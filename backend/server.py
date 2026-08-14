@@ -80,7 +80,9 @@ async def lifespan(app: FastAPI):
     from services.ai_validation import validation_gate
     from services.ai_strategy_lab import strategy_lab
     from services.ai_supervisor import supervisor
+    from services.ml_gate import ml_gate
     ai_memory.setup(app.mongodb)
+    ml_gate.setup(app.mongodb)
     research_analyst.setup(ai_engine)
     ml_lab.setup(ai_engine)
     market_observer.setup(ai_engine)
@@ -103,6 +105,7 @@ async def lifespan(app: FastAPI):
     await supervisor.load_state()
     await research_analyst.load_state()
     await ml_lab.load_state()
+    await ml_gate.load_state()
     await trade_manager.load_state()
     await closed_loop.load_state()
     await position_watchdog.load_state()

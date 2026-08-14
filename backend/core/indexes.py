@@ -23,6 +23,9 @@ INDEX_SPECS = [
     ("auto_trades", [("status", 1), ("closed_at", -1)], "trades_status_closed"),
     ("auto_trades", [("symbol", 1), ("strategy_id", 1), ("opened_at", -1)], "trades_sym_strat"),
     ("ai_market_snapshots", [("ts", 1)], "snapshots_ts"),
+    # Gate v1 Shadow-Report + Outcome-Sync (P2-Backlog "ai_decisions ohne Index")
+    ("ai_decisions", [("ts", -1)], "decisions_ts"),
+    ("ai_decisions", [("outcome", 1), ("ts", -1)], "decisions_outcome_ts"),
     ("analytics_daily", [("date", -1)], "analytics_daily_date"),
     ("trade_stats", [("date", -1)], "trade_stats_date"),
     ("audit_log", [("ts", -1)], "audit_ts"),

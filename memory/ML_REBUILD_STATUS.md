@@ -1,11 +1,19 @@
 # ML Rebuild Status
 
-## Aktueller Stand (Datum: 2026-08-14, 4. Handover)
-- Aktive Phase: Phase 4 (Paper-Datensammel-Modus) — UMGESETZT 14.08., inkl. Self-Tuning-Guard
-- Aktueller Schritt: Self-Tuning-Guard + Datensammel-Modus implementiert und getestet
-  (7 neue Tests grün, Regressionen grün); wartet auf User-Review + Render-Deploy.
-  Danach: Phase 5 (Gate v1 Shadow-Modus).
-- % geschafft grob: 40%
+## Aktueller Stand (Datum: 2026-06-14, 5. Handover)
+- Aktive Phase: Phase 5 (Gate v1 Shadow-Modus) — UMGESETZT + getestet (iteration_20: 100%,
+  18/18 grün). Wartet auf User-Review + Render-Deploy.
+- Aktueller Schritt: Gate v1 trainiert (v1 auf 970 Prod-Krypto-Samples, nur lesend),
+  Shadow-Hook aktiv (jede LONG/SHORT-Decision bekommt gate_shadow geloggt, NICHTS geblockt).
+  Danach: Shadow-Daten sammeln lassen (Render-Deploy) → Kalibrierungs-/Brier-Dashboard (UI)
+  → Gate-Aktivierung NUR nach 4-Wochen-Beweis + expliziter User-Freigabe.
+- % geschafft grob: 55%
+- 5. Handover (2026-06-14): Repo AntonHeinrich05/ml-implementation-ML_REBUILD_STATUS.md
+  Branch 0.65 nach /app geklont, .env selektiv übernommen (wie gehabt: LLM-Keys, ADMIN,
+  PROD_MONGO_URL nur lesend; Bitunix/Telegram/Supabase bewusst NICHT), App lauffähig
+  verifiziert (Backend healthy, Frontend lädt, Admin-Login ok, Prod-Lesezugriff ok).
+  User-Antworten: Gate-v1-Datenbasis = Prod-Signale+Ghost+Decisions (freigegeben);
+  Trade-Schwund 167→96 war der Kumpel (bestätigt, RCA geschlossen).
 - 4. Handover (2026-08-14): Repo AntonHeinrich05/ml-implementation-ML_REBUILD_STATUS.md
   Branch 0.6 nach /app geklont, .env selektiv übernommen (LLM-Keys, ADMIN, PROD_MONGO_URL/
   PROD_DB_NAME nur lesend; Bitunix/Telegram/Supabase bewusst NICHT), App lauffähig
@@ -256,17 +264,70 @@ die hohen Konfidenzen!). Vorschlag:
 - Erwartung: ~30–60 Paper-Trades/Tag (statt heute ~0–2) → ML-Datenbasis wächst in 4 Wochen
   um ~1.000+ gelabelte Trades
 
+## Phase 5 UMGESETZT (2026-06-14) — Gate v1 Shadow-Modus
+User-Freigabe: Datenbasis = Prod-Signale + Ghost + Decisions (nur lesend), krypto-only.
+### Modul services/ml_gate.py (Neubau, ersetzt NICHT das alte ml_lab — läuft parallel Shadow)
+- Dataset-Builder krypto-only (TOP_10_COINS): ai_decisions (outcome, Gewicht 1.0 trade_pnl /
+  0.8 sonst, ×0.85 bei data_collection), signals (result, ohne ai_trader-Duplikate, ohne
+  result_ambiguous, Gewicht 0.7/0.6), ai_ghost_trades (0.5). Features aus
+  entry_market_snapshot (Fix 0.2), Fallback nächster 15-min-Snapshot (≤45 min).
+  21 Features inkl. Regime-Encoding (trend/vol/breakout), has_market_state + Quell-Flags.
+- Anti-Overfitting (bewusst anders als altes ml_lab): Purged Walk-Forward (5 zeitliche
+  Blöcke, Train STRIKT vor Test-Start) + 24h-Embargo, Platt-Kalibrierung auf
+  Out-of-Sample-Predictions, Brier vs. Baseline (konstante Win-Rate) als Stopp-Metrik,
+  konservative XGBoost-Fixparams (depth 3, kein Optuna bei <1k Samples).
+- Versionierung: jedes Training = neues Doc in ml_gate_models (version++, nie überschrieben).
+- Shadow-Hook (ai_engine.run_analysis ~Z.1843): jede LONG/SHORT-Decision bekommt
+  gate_shadow = {p_win, raw, model_version, threshold, would_block} — nie blockend,
+  nie werfend (None bei Fehler/fehlendem Modell). HOLD bekommt keins (keine Seite).
+- Kontrafaktik: Da nichts geblockt wird, laufen auch would_block-Trades real zu Ende
+  (Paper/Collection) → shadow_report wertet echte Outcomes aus: % geblockte Verlierer/
+  Gewinner, ökonomischer Uplift (Ø-R passed vs. alle, R = realized_pnl/risk via
+  decision_id-Join), Brier vs. Baseline, Threshold-Sweep 0.30–0.60 + die 3
+  Aktivierungskriterien als criteria-Dict.
+- Endpoints: GET /api/ml/gate/{status,dataset,models,report}; POST /api/ml/gate/{train,
+  settings} (Admin). Settings: threshold (Default 0.45), shadow_enabled.
+- Indizes (P2-Backlog mitgenommen): ai_decisions decisions_ts + decisions_outcome_ts.
+### Erstes echtes Training (Prod nur lesend, 14.06.)
+- v1: 970 Samples (205 Decisions / 760 Signale / 5 Ghost, 806 mit Marktzustand),
+  Win-Rate 39.8%. OOS (809 Samples, 5 Folds): AUC 0.552, Brier kalibriert 0.2393 <
+  Baseline 0.2541 (beats_baseline=true), roh 0.3183. Top-Features: range_pos 16%,
+  weekday 7.9%, side_long 7.1%, atr_pct 6.8%, rsi 6.5%.
+- EHRLICHE EINORDNUNG: AUC 0.552 = noch schwache Trennschärfe (erwartbar bei 970
+  verrauschten Samples). Kalibrierung funktioniert (Bins 0.3–0.5 nahe Realität).
+  Aktivierungskriterien werden damit noch NICHT erreichbar sein — genau dafür ist
+  Shadow da. Phase-4-Sammel-Trades vergrößern die Datenbasis (~1.000+/Monat erwartet);
+  regelmäßig neu trainieren (POST /api/ml/gate/train, versioniert).
+- Tests: /app/tests/test_phase5_gate_shadow.py (7 Unit: Regime-Encoding, Feature-Row,
+  Label/Gewichte, Purged-WF ohne Look-Ahead/mit Embargo, Training schlägt Baseline auf
+  synthetischem Muster, Shadow-Predict nie-werfend, Report-Kriterien) +
+  /app/backend/tests/test_phase5_ml_gate_api.py (11 API, Testing-Agent) — 18/18 grün,
+  iteration_20.json 100%. Regressionen: Phase-4-Tests 7/7 solo grün (Kombi-Lauf-Fail =
+  bekannte Test-Isolation via Dev-DB-Anti-Stacking, keine Regression), ai_trader/
+  ai_governance 28 passed, Phase-4-API-Roundtrip 14 passed.
+
+## 🧪 So testest du es selbst (Phase 5, in Dev-Preview; auf Render erst nach Deploy)
+1. GET /api/ml/gate/status → mode=shadow, model_loaded=true, version + Metriken.
+2. GET /api/ml/gate/dataset → source=prod_readonly, ~970 Samples krypto-only.
+3. Mit Admin-Token: POST /api/ml/gate/train → neue Version (inkrementiert), Metriken
+   inkl. beats_baseline; GET /api/ml/gate/models zeigt alle Versionen.
+4. GET /api/ml/gate/report?days=28 → in Dev noch evaluated=0 (frische DB); auf Render
+   füllt sich das nach Deploy automatisch, sobald Decisions mit outcome + gate_shadow
+   existieren (Threshold-Sweep + criteria zeigen den Weg zur Aktivierung).
+5. Hinweis: In Dev ist der KI-Trader aus → gate_shadow an echten Decisions entsteht
+   erst, wenn er läuft (oder auf Render nach Deploy).
+
 ## Als Nächstes (Phasen-Plan, je Phase mit User-Freigabe)
 - [Phase 3 = Fix 0.6] ✅ ERLEDIGT 14.08. (siehe Abschnitt oben)
-- [Phase 4] Paper-Datensammel-Modus: klar gekennzeichneter Modus mit lockererer Edge-Schwelle
-  + mehr Symbolen AUSSCHLIESSLICH im Paper-Modus; jeder Trade bekommt data_collection=true
-  (Training gewichtet separat, keine Vermischung mit Live-Verteilung). Konkrete Zahlen
-  (Schwelle/Symbolanzahl) schlägt Agent nach Analyse vor → User gibt frei.
-- [Phase 5] Gate v1 Shadow-Modus: Meta-Labeler (XGBoost/LightGBM), Krypto-only, Purged
-  Walk-Forward + Embargo; Shadow = jede Entscheidung bekommt Gate-Prediction geloggt, nichts
-  geblockt; kontrafaktisches Logging ("hätte geblockt"-Trades zu Ende simuliert).
-  Spätere Eskalation je mit User-Freigabe: Kalibrierungs-/Brier-Dashboard → Gate aktiv →
-  Sizer → regime-abhängige Schwellen.
+- [Phase 4] ✅ ERLEDIGT 14.08. (Self-Tuning-Guard + Paper-Datensammel-Modus)
+- [Phase 5] ✅ UMGESETZT 14.06. (Gate v1 Shadow, siehe Abschnitt oben) — wartet auf
+  User-Review + Render-Deploy; danach Shadow-Daten 2–4 Wochen sammeln, periodisch
+  neu trainieren.
+- [Phase 6, Vorschlag] Kalibrierungs-/Brier-Dashboard im UI (Placebo-Detektor,
+  Hybrid-Scoreboard: Report-Endpoint existiert schon, nur Frontend nötig) +
+  automatischer Retrain-Scheduler fürs Gate.
+- [Später, je mit User-Freigabe] Gate aktiv (nur wenn Aktivierungskriterium über
+  4 Wochen erfüllt) → Sizer → regime-abhängige Schwellen.
 
 ## Prod-Migration 0.5 + Reward-Backfill — FREIGABE ERTEILT (User, 14.08.)
 Ausführung durch User nach seinem nächsten Render-Deploy, Reihenfolge ZWINGEND:
@@ -301,31 +362,38 @@ Entscheidungen ALLE drei gleichzeitig gelten:
   gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
 
 ## Offene Entscheidungen des Users
-- ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a, Spanne einstellbar) + Phase-4-Zahlen
-  (60/22 Symbole/30min/5) freigegeben und umgesetzt; Prod-Heilung automatisch beim Deploy
-- Kumpel fragen, ob er am 13.08. "Belohnungsdaten löschen" geklickt hat (nur RCA-Bestätigung,
-  nicht blockierend)
-- Neu (14.08.): Weiß der User, warum auto_trades in Prod von 167 auf 96 gefallen ist?
-- Später: Gate-Aktivierung (nach Shadow-Beweis)
+- ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
+- ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
+- ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)
+- Offen: Render-Deploy durch User (aktiviert Phase 4 + 5 in Prod; danach Prod-Migration 0.5
+  + Reward-Backfill ausführen, Reihenfolge siehe eigener Abschnitt)
+- Offen: Phase-6-Freigabe (Gate-Dashboard im UI + Retrain-Scheduler)
+- Später: Gate-Aktivierung (nach Shadow-Beweis, 3 Kriterien über 4 Wochen)
 
 ## Bekannte Baustellen / Tech-Debt
 - Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
   sauber lösbar im ML-Dataset-Builder (candle_cache-basiertes Nach-Labeling)
 - 3 Ergebnis-Wahrheiten — ERLEDIGT durch 0.5 (2026-08-13); Prod-Daten-Migration steht noch aus
 - Swing-Signale bleiben unlabeled — ERLEDIGT durch 0.3 (2026-08-13)
-- ML-Labor: geshuffelte StratifiedKFold auf Zeitreihen, MIN_SAMPLES=40, kein Holdout, Platzhalter-Features,
-  Modell ohne Versionierung überschrieben (`services/ai_ml_lab.py`) — P0, wird durch Neubau ersetzt
+- ML-Labor (`services/ai_ml_lab.py`): geshuffelte CV etc. — Neubau ERLEDIGT durch Gate v1
+  (services/ml_gate.py, 14.06.); altes ml_lab läuft bewusst unverändert parallel (UI/
+  Rückwärtskompatibilität). P2: nach bewährtem Gate-Betrieb altes ml_lab ablösen/ausbauen.
 - Zwei Regime-Welten ohne Brücke (Observer classify_regime vs. regime_engine v2) — P1 (=0.7)
 - Regime an Rewards zum Close- statt Entry-Zeitpunkt — ERLEDIGT mit ai_rewards-Fix
   (2026-08-13): _regime_for bevorzugt jetzt entry_market_snapshot
-- ai_decisions ohne Index (ts, signal_id) — P2, beim nächsten indexes.py-Anfassen mitnehmen
+- ai_decisions ohne Index — ERLEDIGT 14.06. (decisions_ts + decisions_outcome_ts in
+  core/indexes.py, mit Phase 5 mitgenommen)
 - ai_engine.py 3171-Zeilen-Gott-Objekt — P2, nur bei Gelegenheit entflechten, kein Selbstzweck
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war Setup 3. Handover + Phase-2-Doku (Prod-Freigabe + RCA-Notiz + Gate-Kriterium).
-Der nächste geplante Schritt ist Phase 3 = Fix 0.6 (Rebuild-on-Boot mit API-Backfill),
-Start erst nach User-Freigabe (User will nach jeder Phase stoppen).
+Der letzte Schritt war Phase 5 = Gate v1 Shadow-Modus (services/ml_gate.py + routers/ml_gate.py
++ Shadow-Hook in ai_engine ~Z.1843), getestet 18/18 (iteration_20.json), Modell v1/v2 in
+ml_gate_models der Dev-DB.
+Der nächste geplante Schritt ist Phase 6 (Gate-Dashboard im UI + Retrain-Scheduler),
+Start erst nach User-Freigabe (User will nach jeder Phase stoppen). Der User muss außerdem
+noch Render deployen (aktiviert Phase 4+5 in Prod) und danach die Prod-Migration 0.5 +
+Reward-Backfill ausführen (Reihenfolge siehe eigener Abschnitt).
 Es gibt keine offenen ungetesteten Änderungen.
 PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
 "🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,

@@ -1,7 +1,7 @@
 """Alle API-Router. Neue Bereiche hier registrieren."""
 from routers import auth, general, ws, analytics, strategies, backtest, optimizer, \
     autotrade, control, ai, ai_lab, ai_governance, local_worker, macro, dynamic, \
-    regime_lab, liquidity, notify
+    regime_lab, liquidity, notify, ml_gate
 
 ALL_ROUTERS = [
     auth.router,
@@ -22,4 +22,5 @@ ALL_ROUTERS = [
     regime_lab.router,
     liquidity.router,
     notify.router,
+    ml_gate.router,
 ]
