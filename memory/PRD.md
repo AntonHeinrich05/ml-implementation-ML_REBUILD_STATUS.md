@@ -1,0 +1,63 @@
+# PRD – Crypto Scanner / Daytrading-Website (extern deployt auf Render)
+
+## Original-Problemstellung
+Bestehende, produktiv laufende Daytrading-Website (GitHub: AntonHeinrich05/ml-implementation-ML_REBUILD_STATUS.md, Branch 0.5) soll verbessert werden, ohne Struktur/Workflows zu brechen (Render-Deploy muss weiter funktionieren). Grundsatz: sauber, modular, rückwärtskompatibel, mit Regressionstests.
+
+## Architektur
+- FastAPI-Backend (`/app/backend`, Port 8001, Router in `routers/`, Services in `services/`, Kern in `core/`)
+- React-Frontend (`/app/frontend`, CRA/craco, deutschsprachige UI)
+- MongoDB (`MONGO_URL`/`DB_NAME` aus env), Supabase-Spiegel fürs KI-Gedächtnis, Telegram-Notify
+- Externe Integrationen: Bitunix Futures (Live-Trading), diverse LLM-Provider (Cerebras, Groq, OpenRouter, Gemini, Mistral) mit Failover-Kette
+- Bestehende pytest-Suite in `backend/tests/` (teilweise env-abhängig: Failures ohne MISTRAL/GITHUB/GEMINI-Keys sind vorbestehend)
+
+## User-Persona
+Einzelner Admin-Trader (deutsch), der die Seite parallel zu manuellem Bitunix-Trading nutzt; KI-Trader läuft autonom.
+
+## Umgesetzt (13.06.2026, „0.6-Verbesserungen")
+1. **Unbegrenzte Backup-Keys**: `services/ai_providers.py::_backup_env_names` scannt env dynamisch – `X_API_KEY_BACKUP`, `_BACKUP2`, `_BACKUP3`, … beliebig hoch, numerisch sortiert; gilt für alle Provider (Cerebras, OpenRouter, Groq, …).
+2. **Watchdog**: An/Aus-Toggle + Verlauf/Trades-Löschen waren in 0.5 bereits in den Haupteinstellungen vorhanden; übernommene manuelle Bitunix-Positionen heißen jetzt klar **„Manuell (Bitunix)"** (`manual_trade: true`, `strategy_id` bleibt „external" für Rückwärtskompatibilität), inkl. einmaliger DB-Migration alter Trades beim Start; Default `manage_external=false` (Watchdog fasst manuelle Trades nicht an).
+3. **PnL-Genauigkeit**: `core/utils.py::_enrich_trade` akzeptiert echte Bitunix-Positionsdaten; `routers/autotrade.py` holt via 10s-Cache (`_live_position_map`) den echten uPnL der Börse für offene Live-Trades (Fix für Gold-Bug: Scanner nutzte Yahoo GC=F statt Bitunix XAUUSDT). Feld `live_pnl_source` = „bitunix"/„scanner".
+4. **UI-Cut-Fix**: `.tdc-pnl-pct`/`.tdc-pnl` mit `flex-shrink:0; white-space:nowrap` – Prozentwert in Klammern wird nie mehr abgeschnitten (Coin-Name bekommt Ellipsis).
+5. **Glocke↔Blitz-Kopplung**: `StrategyTabs.js` – Glocke kann nur an sein, wenn Auto-Trade aktiv ist; Klick bei Blitz-aus zeigt Info-Toast „Glocke nur möglich, wenn Auto-Trade (Blitz) aktiv ist".
+6. **KI-Trader**: neues Modul `services/session_levels.py` (Asia/London/NY Session-H/L + Umverteilungszonen via Volumen-Cluster); Snapshot enthält jetzt 5m-RSI (Headline-RSI = 5m statt 1m-„Gambling"), Session-Levels & Zonen; System-Prompts erweitert (Timeframe-Disziplin, Sweep-/Breakout-Trigger an Session-Levels/Zonen, Konfidenz-Kalibrierung 70–85 für A-Setups gegen Dauer-HOLD); Playbook sperrt schwache Setups weiterhin automatisch.
+7. **Regressionstests**: `tests/test_improvements_0_6.py` (13 Tests) + bestehende Watchdog/Backup-Tests grün (44/44 in den Zieldateien).
+
+## Umgesetzt (13.06.2026, Iteration 2)
+1. **Strategie-Vergleich Reiter-Reihenfolge**: Mode-Tabs jetzt ALLE → LIVE → PAPER, Zeit-Tabs Gesamt → 30 Tage → 7 Tage (`StrategyComparison.js`).
+2. **Watchdog raus aus dem Vergleich**: `strategy-comparison` filtert `strategy_id='external'`/`manual_trade` bereits in der Mongo-Query + doppelte Absicherung im Loop (auch alte 'Extern (Watchdog)'-Trades via `external_adopted`).
+3. **RAM-Reduktion (512-MB-Render, ohne Funktionsverlust)**:
+   - Mongo-Projektionen: `strategy_comparison` (nur 13 Felder statt kompletter Trade-Dokumente mit manage_log/KI-Feldern), `rebuild_performance` (200k-Signals-Query auf 6 Felder), `_aggregate_ai_stats` (5k-Signals auf 4 Felder) → große transienten RAM-Spitzen beseitigt.
+   - Candle-Cache-RAM-Budget: Default 2M → 500k Kerzen (~24 MB), env-übersteuerbar via `CANDLE_CACHE_MAX_CANDLES`; ältere Symbole liegen als `.npy` auf Disk (Reload in ms, kein Leistungsverlust). Lokaler Worker setzt sein Budget weiterhin selbst nach echtem RAM.
+4. **Tests**: `tests/test_comparison_and_ram_iter2.py` (4 Tests) + Testing-Agent-Verifikation (iteration_15.json, 100%).
+
+## Umgesetzt (14.06.2026, Multi-Timeframe pro Regel)
+Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Plan-Datei in git").
+- Hybrid-Ansatz: Basis-TF pro Strategie bleibt, optionales `"timeframe"`-Override je Regel (Stufen 1m…1d; muss ≥ Basis-TF & Vielfaches sein, sonst 422). Default = Basis-TF → 100% rückwärtskompatibel.
+- Kern: `fast_sim.FastSeries.htf()` + `_rule_cond_htf()` (letzte GESCHLOSSENE HTF-Kerze, kein Lookahead); Live-Scanner, Backtester, Optimizer, rule-preview nutzen denselben Codepfad → Parität garantiert. `aggregate_candles(..., base_ms=)` für Nicht-1m-Quellen gefixt; `"1d"` in TIMEFRAMES ergänzt.
+- Scanner-`buffer_limit` berücksichtigt Regel-TFs (60 Kerzen des höchsten Regel-TF, Deckel 30 Tage/43200 wegen Render-RAM).
+- Optimizer: Request-Option `rule_timeframes {enabled,min,max}` (Rahmen z.B. 1m–4h) für params-Modus (Suchraum-Keys `long1_tf`…, via `custom_params.rule_timeframe_space`/`apply_params`, `CustomStrategy.get_params` reicht `*_tf` durch) und Discovery/Combo/Deep/Explore (`build_candidates(..., tf_options)` erzeugt „@TF"-Kandidaten-Varianten). Wird nie erzwungen – Basis-TF bleibt immer Option.
+- UI: TF-Dropdown pro Regel im StrategyBuilder (`rule-tf-{long|short}-{i}`, ungültige Stufen disabled), Optimizer-Chip „Regel-Timeframes optimieren" + von/bis (`opt-rule-tf-toggle/-min/-max`). KI-Strategie-Labor-Prompt erklärt das Feld (Filter ja, Cross-Trigger nein) → KI-Trader kann MTF selbst nutzen.
+- Tests: `tests/test_rule_timeframes.py` (25 Unit-Tests) + `tests/test_rule_tf_api.py` (9 E2E, vom Testing-Agent) grün; Regressionssuites grün (einziger Fail: `TestOptimizerDynamic::test_per_regime_true` = 900s-Poll-Timeout auf langsamem Test-Pod, dynamic-Modus von Änderungen unberührt).
+
+## Umgesetzt (14.06.2026, Iteration: QQQ-Fix / Chart-Signal-Overlay / KI-Range-Trading)
+1. **QQQ „ORDER ABGEBROCHEN"-Spam behoben** (Root Cause: KI-Trade-Manager managte die manuell auf Bitunix eröffnete QQQ-Position; QQQ ist nicht per OpenAPI handelbar → Close/Adjust schlug bei jedem Review fehl → Telegram-Meldung): `ai_trade_manager.review()` schließt manuelle/externe Trades (manual_trade / external_adopted / strategy_id 'external') aus; `apply_action()` blockt sie hart; `bitunix_trade._notify_reject()` hat 30-min-Anti-Spam-Cooldown pro (Symbol+Seite+Grund). Watchdog war korrekt (manage_external=False).
+2. **Chart-Signal-Overlay**: Klick auf die Signal-Box im SignalPanel zeigt im Chart Entry/SL/TP-Preislinien + Overlay mit allen Regeln inkl. Timeframe-Badge je Regel (`chart-signal-panel`, `chart-signal-rule-*`). Signale speichern dafür `rules_snapshot` + `strategy_timeframe` (scanner `_maybe_signal`); Regel-States enthalten `timeframe`. SignalPanel zeigt live `@tf`-Badges pro Regel.
+3. **KI-Trader Range-Trading**: neues Modul `services/range_analysis.py` (Range-Erkennung mit Touch-Zählung + Wick-Rejections auf 15m/1h, rein/testbar) fließt als „Range-Check"-Zeile in den KI-Snapshot; beide System-Prompts erklären range_fade (Entry an Range-Grenze nach Wick-Rejection, SL dahinter, TP Mitte/Gegenseite). Setup-Typen range_fade/mean_reversion existierten bereits im Schema.
+4. **„kein Edge"-Klärung (UI)**: Das Badge erscheint bei JEDER HOLD-Entscheidung (HOLD = bewusst kein Trade); Tooltip präzisiert, HOLD zeigt jetzt zusätzlich die Konfidenz.
+- Tests: `tests/test_qqq_range_chart_fixes.py` (10) + `tests/test_qqq_review_query_regression.py` (Testing-Agent) grün; Watchdog-/Rule-Engine-Regressionen grün; UI e2e verifiziert (iteration_17.json, 100%).
+
+## Env-Hinweise (lokale Preview vs. Render)
+- Lokal: `MONGO_URL=mongodb://localhost:27017`, Admin/admin123; Bitunix-Key vom User maskiert geliefert → `trade_client.configured()==false` lokal (erwartet)
+- Auf Render nutzt der User seine echte env (unverändert kompatibel)
+
+## ML-Umbau Fortsetzung (14.08., 3. Handover)
+- Repo 14.8-timeframe-Update-try nach /app übernommen (alle Fixes 0.1–0.5 + ai_rewards-Fix enthalten), .env selektiv (LLM-Keys, ADMIN, PROD_MONGO_URL nur lesend; Bitunix/Telegram/Supabase bewusst NICHT), App lauffähig verifiziert (Health, Admin-Login, Frontend, Prod-Lesezugriff).
+- Phase 2 dokumentiert in /app/memory/ML_REBUILD_STATUS.md: Prod-Freigabe (Migration 0.5 → --apply → Reward-Backfill, Reihenfolge zwingend), RCA-Notiz (User hat nicht gelöscht, Ursache unbestätigt), Gate-Aktivierungskriterium (4 Wochen, ≥150 Entscheidungen, 3 Kriterien gleichzeitig).
+- Auffälligkeit Prod (14.08.): auto_trades 167→96 (71 Trades weg), ai_rewards=3 (Hook zeichnet live auf).
+- Nächste Phasen (je mit User-Freigabe): 3 = Fix 0.6 Rebuild-on-Boot Candle-Backfill, 4 = Paper-Datensammel-Modus (data_collection=true), 5 = Gate v1 Shadow + kontrafaktisches Logging.
+
+## Backlog / Nächste Aufgaben
+- P1: Live-Verifikation der Bitunix-uPnL-Anzeige mit echtem API-Key (nur auf Render möglich)
+- P1: Beobachten, ob KI-Trader mit neuen Kontexten mehr/bessere Trades macht (Playbook-Statistik)
+- P2: Per-Setup-Timeframe-Statistik ins Playbook (welcher TF pro Setup am besten performt)
+- P2: Session-Levels optional im Chart einzeichnen
