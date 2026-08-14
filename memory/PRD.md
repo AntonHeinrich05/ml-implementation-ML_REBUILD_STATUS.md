@@ -87,10 +87,16 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - Tests: 7 Unit (test_phase5_gate_shadow.py) + 11 API (test_phase5_ml_gate_api.py,
   Testing-Agent) = 18/18 grün (iteration_20.json, 100%). Regressionen grün.
 
+## ML-Umbau Phase 6 (14.06.2026 — Gate-Dashboard + Auto-Retrain)
+- Auto-Retrain-Scheduler (MLGate.tick im Engine-Loop): Erst-Training ab 120 gelabelten
+  Samples, Retrain nach 50 neuen Samples oder täglich 4 Uhr Berlin; Settings persistiert.
+- UI-Tab "Gate v1" im KI-Labor (GateShadowPanel.js): SHADOW-Badge, Kriterien-Ampel,
+  Kontrafaktik + Threshold-Sweep, Kalibrierungs-Chart, Versionsliste, Train-Button.
+- Getestet: iteration_21 100% (Backend 17/17, Frontend 8/8), keine Bugs.
+
 ## Backlog / Nächste Aufgaben
-- P0: Phase 6 – Gate-Dashboard im UI (Kalibrierungs-Chart, Kriterien-Ampel, Report-
-  Endpoint existiert) + automatischer Retrain-Scheduler (nach User-Freigabe)
-- P0: User: Render-Deploy (aktiviert Phase 4+5 in Prod), danach Migration 0.5 + Reward-Backfill
+- P0: User: Render-Deploy (aktiviert Phase 4+5+6 in Prod), danach Migration 0.5 + Reward-Backfill
+- P1: Phase 7 (User entscheidet): Regime-Brücke (=0.7) oder Shadow-Beweis abwarten
 - P1: Prod-Befehle nach Deploy (Migration 0.5 Dry-Run → --apply → Reward-Backfill)
 - P1: Backfill-Fortschritt als Statusleiste im Dashboard
 - P1: Live-Verifikation der Bitunix-uPnL-Anzeige mit echtem API-Key (nur auf Render möglich)

@@ -3224,6 +3224,7 @@ class AIEngine:
                 for name, mod_attr in (("market observer", "ai_market_observer.market_observer"),
                                        ("research analyst", "ai_research.research_analyst"),
                                        ("ml lab", "ai_ml_lab.ml_lab"),
+                                       ("ml gate", "ml_gate.ml_gate"),
                                        ("strategy lab", "ai_strategy_lab.strategy_lab"),
                                        ("trade manager", "ai_trade_manager.trade_manager")):
                     try:

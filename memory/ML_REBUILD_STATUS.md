@@ -1,13 +1,15 @@
 # ML Rebuild Status
 
 ## Aktueller Stand (Datum: 2026-06-14, 5. Handover)
-- Aktive Phase: Phase 5 (Gate v1 Shadow-Modus) — UMGESETZT + getestet (iteration_20: 100%,
-  18/18 grün). Wartet auf User-Review + Render-Deploy.
-- Aktueller Schritt: Gate v1 trainiert (v1 auf 970 Prod-Krypto-Samples, nur lesend),
-  Shadow-Hook aktiv (jede LONG/SHORT-Decision bekommt gate_shadow geloggt, NICHTS geblockt).
-  Danach: Shadow-Daten sammeln lassen (Render-Deploy) → Kalibrierungs-/Brier-Dashboard (UI)
-  → Gate-Aktivierung NUR nach 4-Wochen-Beweis + expliziter User-Freigabe.
-- % geschafft grob: 55%
+- Aktive Phase: Phase 6 (Gate-Dashboard + Auto-Retrain) — UMGESETZT + getestet
+  (iteration_21: 100% Backend 17/17 + Frontend 8/8). Wartet auf User-Review + Render-Deploy.
+- Aktueller Schritt: Phase 5 (Gate v1 Shadow) und Phase 6 (UI-Dashboard im KI-Labor,
+  Tab "Gate v1" + Auto-Retrain-Scheduler) fertig. User kann jederzeit deployen — je
+  früher, desto früher sammelt Prod Shadow-Predictions + Sammel-Trades.
+  Danach: 2–4 Wochen Shadow-Beweis sammeln (Auto-Retrain läuft), dann Gate-Aktivierung
+  NUR nach erfülltem Kriterium + expliziter User-Freigabe. Parallel möglich: Regime-Brücke
+  (P1, =0.7) oder Sizer-Vorarbeit.
+- % geschafft grob: 62%
 - 5. Handover (2026-06-14): Repo AntonHeinrich05/ml-implementation-ML_REBUILD_STATUS.md
   Branch 0.65 nach /app geklont, .env selektiv übernommen (wie gehabt: LLM-Keys, ADMIN,
   PROD_MONGO_URL nur lesend; Bitunix/Telegram/Supabase bewusst NICHT), App lauffähig
@@ -306,6 +308,34 @@ User-Freigabe: Datenbasis = Prod-Signale + Ghost + Decisions (nur lesend), krypt
   bekannte Test-Isolation via Dev-DB-Anti-Stacking, keine Regression), ai_trader/
   ai_governance 28 passed, Phase-4-API-Roundtrip 14 passed.
 
+## Phase 6 UMGESETZT (2026-06-14) — Gate-Dashboard + Auto-Retrain
+- Auto-Retrain-Scheduler: MLGate.tick() im Engine-Loop registriert (ai_engine ~Z.3226,
+  gleiche Mechanik wie ml_lab/observer; läuft auch bei KI aus). Throttle 30 min.
+  _retrain_due (rein/testbar): Erst-Training sobald >=MIN_SAMPLES(120) gelabelt;
+  Retrain bei >=retrain_min_new (Default 50) neuen gelabelten Samples ggü. letztem
+  Training; täglich um retrain_hour_berlin (Default 4 Uhr, 1h nach ml_lab) wenn
+  letztes Training >20h her. Settings: auto_retrain/retrain_hour_berlin/retrain_min_new
+  (geklemmt, persistiert in settings/ml_gate_settings). Jedes Training bleibt
+  versioniert (trigger-Feld: manuell/auto (…)).
+- UI: neuer Tab "Gate v1" im KI-Labor (frontend/src/components/GateShadowPanel.js,
+  eingebunden in AILabPanel.js): SHADOW-Badge, Modell-Meta (Version/Samples/AUC/
+  Brier-vs-Baseline-Chip), Settings (Schwelle p(win), Shadow-Logging, Auto-Retrain,
+  Retrain-ab-N), Kriterien-Ampel (5 Aktivierungskriterien aus /report), Kontrafaktik-
+  Block mit Threshold-Sweep-Tabelle, Kalibrierungs-Chart (vorhergesagt vs. tatsächlich
+  je Bin), Modell-Versionsliste. Empty-State erklärt, dass Shadow-Daten erst nach
+  Render-Deploy/KI-Läufen entstehen. Auto-Refresh 30s.
+- Tests: /app/tests/test_phase6_gate_retrain.py (4 Unit: Erst-Training, neue Samples,
+  Tageszeit+20h-Sperre, Off/Lock) + Testing-Agent iteration_21 (Backend 17/17 inkl.
+  Settings-Persist/Clamp/Admin-Guard, Frontend 8/8 Flows inkl. Threshold-Persist und
+  Live-Training v3 über den Button) — 100%, keine Bugs. Dev-DB hat ml_gate_models v1–v3.
+
+## 🧪 So testest du es selbst (Phase 6, in der Dev-Preview)
+1. Admin-Login → Strategien → KI Trader → Parameter → "KI-Labor" → Tab "Gate v1".
+2. Du siehst Modell-Metriken, die 5-Kriterien-Ampel (in Dev noch rot – erwartbar,
+   keine bewerteten Shadow-Entscheidungen), Kalibrierungs-Chart und Versionsliste.
+3. "Gate jetzt trainieren" erzeugt eine neue Version (nie überschrieben).
+4. Auto-Retrain-Haken + "Retrain ab neuen Samples" steuern den Scheduler.
+
 ## 🧪 So testest du es selbst (Phase 5, in Dev-Preview; auf Render erst nach Deploy)
 1. GET /api/ml/gate/status → mode=shadow, model_loaded=true, version + Metriken.
 2. GET /api/ml/gate/dataset → source=prod_readonly, ~970 Samples krypto-only.
@@ -323,9 +353,11 @@ User-Freigabe: Datenbasis = Prod-Signale + Ghost + Decisions (nur lesend), krypt
 - [Phase 5] ✅ UMGESETZT 14.06. (Gate v1 Shadow, siehe Abschnitt oben) — wartet auf
   User-Review + Render-Deploy; danach Shadow-Daten 2–4 Wochen sammeln, periodisch
   neu trainieren.
-- [Phase 6, Vorschlag] Kalibrierungs-/Brier-Dashboard im UI (Placebo-Detektor,
-  Hybrid-Scoreboard: Report-Endpoint existiert schon, nur Frontend nötig) +
-  automatischer Retrain-Scheduler fürs Gate.
+- [Phase 6] ✅ UMGESETZT 14.06. (Gate-Dashboard im UI + Auto-Retrain-Scheduler,
+  iteration_21 100%) — wartet auf User-Review + Render-Deploy.
+- [Phase 7, Vorschlag] Regime-Brücke (=0.7, P1: Observer classify_regime vs.
+  regime_engine v2 vereinheitlichen — Gate-Feature-Qualität profitiert direkt) ODER
+  Shadow-Beweis abwarten. Entscheidung liegt beim User.
 - [Später, je mit User-Freigabe] Gate aktiv (nur wenn Aktivierungskriterium über
   4 Wochen erfüllt) → Sizer → regime-abhängige Schwellen.
 
@@ -365,9 +397,10 @@ Entscheidungen ALLE drei gleichzeitig gelten:
 - ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
 - ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
 - ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)
-- Offen: Render-Deploy durch User (aktiviert Phase 4 + 5 in Prod; danach Prod-Migration 0.5
-  + Reward-Backfill ausführen, Reihenfolge siehe eigener Abschnitt)
-- Offen: Phase-6-Freigabe (Gate-Dashboard im UI + Retrain-Scheduler)
+- Offen: Render-Deploy durch User (aktiviert Phase 4 + 5 + 6 in Prod; danach Prod-Migration
+  0.5 + Reward-Backfill ausführen, Reihenfolge siehe eigener Abschnitt). User wurde
+  informiert: Deploy kann JETZT erfolgen.
+- Offen: Phase-7-Richtung (Regime-Brücke =0.7 vs. Shadow-Beweis abwarten)
 - Später: Gate-Aktivierung (nach Shadow-Beweis, 3 Kriterien über 4 Wochen)
 
 ## Bekannte Baustellen / Tech-Debt
@@ -387,13 +420,13 @@ Entscheidungen ALLE drei gleichzeitig gelten:
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war Phase 5 = Gate v1 Shadow-Modus (services/ml_gate.py + routers/ml_gate.py
-+ Shadow-Hook in ai_engine ~Z.1843), getestet 18/18 (iteration_20.json), Modell v1/v2 in
-ml_gate_models der Dev-DB.
-Der nächste geplante Schritt ist Phase 6 (Gate-Dashboard im UI + Retrain-Scheduler),
-Start erst nach User-Freigabe (User will nach jeder Phase stoppen). Der User muss außerdem
-noch Render deployen (aktiviert Phase 4+5 in Prod) und danach die Prod-Migration 0.5 +
-Reward-Backfill ausführen (Reihenfolge siehe eigener Abschnitt).
+Der letzte Schritt war Phase 6 = Gate-Dashboard (KI-Labor-Tab "Gate v1",
+GateShadowPanel.js) + Auto-Retrain-Scheduler (MLGate.tick), getestet iteration_21 100%.
+Davor Phase 5 = Gate v1 Shadow-Modus (services/ml_gate.py + routers/ml_gate.py + Shadow-Hook
+in ai_engine ~Z.1843), getestet iteration_20 100%. Modelle v1–v3 in ml_gate_models der Dev-DB.
+Der nächste geplante Schritt ist offen (User entscheidet): Regime-Brücke (=0.7, P1) oder
+Shadow-Beweis abwarten. Der User muss außerdem noch Render deployen (aktiviert Phase 4+5+6
+in Prod) und danach die Prod-Migration 0.5 + Reward-Backfill ausführen.
 Es gibt keine offenen ungetesteten Änderungen.
 PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
 "🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,

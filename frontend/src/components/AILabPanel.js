@@ -3,6 +3,7 @@ import { Flask, Brain, ChartLine, Database, ArrowsClockwise, Lightbulb, Cpu, Tra
 import { toast } from '../lib/toast';
 import { authHeaders } from '../auth';
 import { fmtShort } from '../lib/time';
+import GateShadowPanel from './GateShadowPanel';
 import './AILabPanel.css';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -203,7 +204,7 @@ const AILabPanel = () => {
       )}
 
       <div className="ai-lab-tabs">
-        {[['research', 'Forschung'], ['ml', 'ML-Modell'], ['trades', 'Trade-Steuerung'], ['memory', 'Gedächtnis'], ['market', 'Markt']].map(([k, label]) => (
+        {[['research', 'Forschung'], ['ml', 'ML-Modell'], ['gate', 'Gate v1'], ['trades', 'Trade-Steuerung'], ['memory', 'Gedächtnis'], ['market', 'Markt']].map(([k, label]) => (
           <button key={k} className={`ai-lab-tab ${tab === k ? 'active' : ''}`}
             onClick={() => { setTab(k); if (k === 'memory') loadEntries(); if (k === 'trades') loadTrades(); }}
             data-testid={`ai-lab-tab-${k}`}>{label}</button>
@@ -343,6 +344,8 @@ const AILabPanel = () => {
           )}
         </div>
       )}
+
+      {tab === 'gate' && <GateShadowPanel />}
 
       {tab === 'trades' && (
         <div className="ai-lab-body" data-testid="ai-lab-trades">

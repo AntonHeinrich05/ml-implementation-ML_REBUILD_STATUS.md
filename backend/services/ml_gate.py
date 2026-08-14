@@ -21,6 +21,7 @@ import base64
 import logging
 import math
 import os
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Tuple
 
@@ -42,7 +43,9 @@ EMBARGO_HOURS = 24
 WF_FOLDS = 5
 MODELS_COLL = "ml_gate_models"
 SETTINGS_ID = "ml_gate_settings"
-DEFAULT_SETTINGS = {"threshold": 0.45, "shadow_enabled": True}
+DEFAULT_SETTINGS = {"threshold": 0.45, "shadow_enabled": True,
+                    "auto_retrain": True, "retrain_hour_berlin": 4,
+                    "retrain_min_new": 50}
 XGB_PARAMS = dict(max_depth=3, n_estimators=250, learning_rate=0.05,
                   subsample=0.9, colsample_bytree=0.8, min_child_weight=5,
                   reg_lambda=2.0, gamma=0.5)
@@ -348,6 +351,7 @@ class MLGate:
         self.training_now = False
         self.last_error: Optional[str] = None
         self.shadow_count = 0
+        self._last_tick = 0.0
 
     def setup(self, db):
         self.db = db
@@ -393,6 +397,12 @@ class MLGate:
             self.settings["threshold"] = min(0.95, max(0.05, float(updates["threshold"])))
         if "shadow_enabled" in updates:
             self.settings["shadow_enabled"] = bool(updates["shadow_enabled"])
+        if "auto_retrain" in updates:
+            self.settings["auto_retrain"] = bool(updates["auto_retrain"])
+        if "retrain_hour_berlin" in updates:
+            self.settings["retrain_hour_berlin"] = min(23, max(0, int(updates["retrain_hour_berlin"])))
+        if "retrain_min_new" in updates:
+            self.settings["retrain_min_new"] = min(1000, max(10, int(updates["retrain_min_new"])))
         if self.db is not None:
             await self.db.settings.update_one(
                 {"_id": SETTINGS_ID}, {"$set": dict(self.settings)}, upsert=True)
@@ -451,7 +461,7 @@ class MLGate:
         return rows, y, w, tss, meta
 
     # ---------------- Training ----------------
-    async def train(self) -> Dict:
+    async def train(self, trigger: str = "manuell") -> Dict:
         if self.training_now:
             return {"status": "error", "detail": "Training läuft bereits"}
         self.training_now = True
@@ -469,7 +479,7 @@ class MLGate:
             latest = await self.db[MODELS_COLL].find_one({}, sort=[("version", -1)],
                                                          projection={"version": 1})
             version = int((latest or {}).get("version", 0)) + 1
-            doc = {"version": version, "trained_at": _now_iso(),
+            doc = {"version": version, "trained_at": _now_iso(), "trigger": trigger,
                    "features": list(GATE_FEATURES), "dataset": meta, **res}
             await self.db[MODELS_COLL].insert_one(dict(doc))
             doc.pop("_id", None)
@@ -485,6 +495,51 @@ class MLGate:
             return {"status": "error", "detail": self.last_error}
         finally:
             self.training_now = False
+
+    # ---------------- Auto-Retrain (Engine-Loop ruft tick()) ----------------
+    async def _count_labeled(self) -> int:
+        db, _ = self._source_db()
+        crypto = list(TOP_10_COINS)
+        n = await db.ai_decisions.count_documents(
+            {"action": {"$in": ["LONG", "SHORT"]}, "outcome": {"$in": ["win", "loss"]},
+             "symbol": {"$in": crypto}})
+        n += await db.signals.count_documents(
+            {"result": {"$in": ["win", "loss"]}, "symbol": {"$in": crypto},
+             "strategy_id": {"$ne": "ai_trader"}})
+        n += await db.ai_ghost_trades.count_documents(
+            {"result": {"$in": ["win", "loss"]}, "symbol": {"$in": crypto}})
+        return int(n)
+
+    def _retrain_due(self, labeled: int, now_berlin_hour: int) -> Optional[str]:
+        """Rein/testbar: Grund fürs Auto-Retrain oder None."""
+        if not self.settings.get("auto_retrain", True) or self.training_now:
+            return None
+        if self._booster is None:
+            return "auto (Erst-Training)" if labeled >= MIN_SAMPLES else None
+        last_samples = int(((self.model_meta or {}).get("dataset") or {}).get("samples") or 0)
+        if labeled - last_samples >= int(self.settings.get("retrain_min_new", 50)):
+            return "auto (neue Ergebnisse)"
+        if now_berlin_hour == int(self.settings.get("retrain_hour_berlin", 4)):
+            last = _ts((self.model_meta or {}).get("trained_at"))
+            if last is None or (datetime.now(timezone.utc) - last).total_seconds() > 20 * 3600:
+                return "auto (täglich)"
+        return None
+
+    async def tick(self):
+        now = time.time()
+        if now - self._last_tick < 1800 or self.db is None:
+            return
+        self._last_tick = now
+        try:
+            labeled = await self._count_labeled()
+            from services.ai_roles import BERLIN_TZ
+            reason = self._retrain_due(labeled, datetime.now(BERLIN_TZ).hour)
+        except Exception as e:
+            logger.warning(f"Gate tick: {e}")
+            return
+        if reason:
+            logger.info(f"Gate Auto-Retrain ({reason}, {labeled} gelabelte Samples)")
+            await self.train(trigger=reason)
 
     # ---------------- Shadow-Prediction ----------------
     def predict_row(self, row: Dict) -> Optional[Dict]:
@@ -556,6 +611,7 @@ class MLGate:
             "model_loaded": self._booster is not None,
             "version": m.get("version"),
             "trained_at": m.get("trained_at"),
+            "trigger": m.get("trigger"),
             "metrics": m.get("metrics"),
             "dataset": m.get("dataset"),
             "settings": dict(self.settings),
