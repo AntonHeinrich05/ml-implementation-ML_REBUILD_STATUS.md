@@ -42,6 +42,14 @@ export const regimeParts = (regime) => {
 
 const fmt = (v, d = 2) => (v == null ? '—' : Number(v).toFixed(d));
 
+const fmtDurShort = (s) => {
+  if (s == null) return '—';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+};
+
 const Section = ({ title, children }) => (
   <div className="tdx-section">
     <div className="tdc-tl-title">{title}</div>
@@ -114,6 +122,29 @@ const TradeAIDetails = ({ trade, onChanged }) => {
             </div>
             {!data ? <div className="no-data">Lädt…</div> : (
               <div className="tdx-body">
+                {data.state && (
+                  <Section title={data.state.status === 'open' ? 'AKTUELLER STAND' : 'ERGEBNIS'}>
+                    {data.state.status === 'open' ? (
+                      <>
+                        <div className="tdx-sub" data-testid={`trade-explain-state-${trade.id}`}>
+                          Kurs {fmt(data.state.current_price, 6)} · uPnL {fmt(data.state.unrealized_pnl)} $ (inkl. Fees {fmt(data.state.live_pnl)} $) · {data.state.r_multiple != null ? `${fmt(data.state.r_multiple, 2)}R` : '—'} · offen seit {fmtDurShort(data.state.duration_seconds)}
+                        </div>
+                        <div className="tdx-sub" title="Wie weit der aktuelle Kurs von den Levels entfernt ist – kleiner SL-Abstand heißt: Entscheidung steht kurz bevor.">
+                          Abstand: SL {fmt(data.state.sl_distance_pct)}% · TP1 {fmt(data.state.tp1_distance_pct)}% · TP Full {fmt(data.state.tpf_distance_pct)}%
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="tdx-sub" data-testid={`trade-explain-state-${trade.id}`}>
+                          Exit {fmt(data.state.exit_price, 6)} · {data.state.result === 'win' ? 'GEWINN' : data.state.result === 'loss' ? 'VERLUST' : (data.state.result || '—')} · Dauer {fmtDurShort(data.state.duration_seconds)}
+                        </div>
+                        <div className="tdx-sub" title="Zerlegung des Ergebnisses: Kurs-Gewinn/Verlust (brutto) minus alle tatsächlich gezahlten Gebühren = das, was wirklich auf dem Konto ankommt.">
+                          Brutto {fmt(data.state.gross_pnl)} $ − Gebühren {fmt(data.state.fees_paid)} $ = <b>Netto {fmt(data.state.realized_pnl_net)} $</b>{data.state.r_multiple != null ? ` (${fmt(data.state.r_multiple, 2)}R)` : ''}
+                        </div>
+                      </>
+                    )}
+                  </Section>
+                )}
                 <Section title="VOLLE KI-BEGRÜNDUNG">
                   <div className="tdc-ai-text">{dec?.reasoning || trade.ai_reasoning || 'Keine gespeicherte Begründung (Trade vor dem Update oder nicht vom KI Trader).'}</div>
                   {dec?.model && <div className="tdx-sub">Modell: {dec.model}{dec.confidence != null ? ` · Konfidenz ${dec.confidence}%` : ''}{dec.gate_p_win != null ? ` · ML-Gate p(win) ${(dec.gate_p_win * 100).toFixed(0)}%` : ''}</div>}

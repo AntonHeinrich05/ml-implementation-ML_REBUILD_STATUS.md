@@ -1,5 +1,25 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-06-15, 8. Handover, 3. Paket)
+- Paket 3 UMGESETZT (User 15.06., iteration_27 alles grün):
+  1. Werte-Tooltips KOMPLETT: alle 14+ Meta-Werte der Trade-Karte haben
+     ausführliche title-Erklärungen (R-Vielfaches, uPnL/PnL % auf Margin,
+     % Positionsgröße/Kapital, Risk, Hebel, Kapital, Menge, TP1 getroffen …)
+     – PerformanceAnalytics.js tdc-meta.
+  2. Details-Modal genauer: neue erste Sektion "AKTUELLER STAND" (offen:
+     Kurs/uPnL/live PnL/R/Abstände zu SL-TP1-TPF) bzw. "ERGEBNIS" (geschlossen:
+     Exit, Gewinn/Verlust, Dauer, PnL-Zerlegung "Brutto − Gebühren = Netto (xR)").
+     Backend: explain-Endpoint liefert Feld "state" via _enrich_trade
+     (Bugfix dabei: _enrich_trade gibt Kopie zurück, Rückgabewert nutzen –
+     routers/autotrade.py `t = _enrich_trade(t, ...)`).
+  3. "Überdenken" token-sparsamer (User-Wunsch "sparsam und gut"): Prompt
+     verlangt HÖCHSTENS EINE Aktion + max. 2-Sätze-Note; Code wertet nur noch
+     actions[:1] aus (ai_trade_manager.review_single). Läuft weiterhin NUR auf
+     Nutzer-Klick (kein Loop), 15-min-Cooldown pro Trade.
+- Testing-Agent iteration_27: Backend 24/24 (inkl. Regression), Frontend 100%.
+  Neue testids: trade-explain-state-{id}. Kein LLM-Call verbraucht.
+- % geschafft grob: 75%
+
 ## Aktueller Stand (Datum: 2026-06-15, 8. Handover, 2. Paket)
 - Nach dem 0.7a/0.7b-Paket (unten) im selben Handover UMGESETZT (User-Freigaben 15.06.):
   CRV-Deckel Standard 4, Regime-Badge über dem Haupt-Chart, ausführliche

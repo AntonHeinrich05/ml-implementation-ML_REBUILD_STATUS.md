@@ -132,26 +132,26 @@ const TradeDetailCard = ({ t, stratName, getCoinName, onChanged, onShowChart }) 
           </div>
 
           <div className="tdc-meta">
-            <div className="tdc-meta-item"><span>Eröffnet</span><b className="mono">{fmtTime(t.opened_at)}</b></div>
-            {closed && <div className="tdc-meta-item"><span>Geschlossen</span><b className="mono">{fmtTime(t.closed_at)}</b></div>}
+            <div className="tdc-meta-item" title="Zeitpunkt, zu dem der Trade eröffnet wurde."><span>Eröffnet</span><b className="mono">{fmtTime(t.opened_at)}</b></div>
+            {closed && <div className="tdc-meta-item" title="Zeitpunkt, zu dem der Trade komplett geschlossen wurde."><span>Geschlossen</span><b className="mono">{fmtTime(t.closed_at)}</b></div>}
             {!closed && c.current_price != null && (
-              <div className="tdc-meta-item" data-testid={`trade-current-price-${t.id}`}><span>Aktueller Kurs</span><b className="mono">{c.current_price}</b></div>
+              <div className="tdc-meta-item" title="Letzter Live-Preis des Coins – Basis für den unrealisierten PnL." data-testid={`trade-current-price-${t.id}`}><span>Aktueller Kurs</span><b className="mono">{c.current_price}</b></div>
             )}
             {!closed && c.unrealized_pnl != null && (
-              <div className="tdc-meta-item"><span>Unrealisierter PnL</span><b className={`mono ${c.unrealized_pnl >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-unrealized-pnl-${t.id}`}>{c.unrealized_pnl >= 0 ? '+' : ''}{c.unrealized_pnl.toFixed(2)} $</b></div>
+              <div className="tdc-meta-item" title="Gewinn/Verlust in $, wenn du JETZT zum aktuellen Kurs schließen würdest – OHNE Gebühren. (Kurs − Entry) × Menge, bei Short umgekehrt."><span>Unrealisierter PnL</span><b className={`mono ${c.unrealized_pnl >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-unrealized-pnl-${t.id}`}>{c.unrealized_pnl >= 0 ? '+' : ''}{c.unrealized_pnl.toFixed(2)} $</b></div>
             )}
             {!closed && c.live_pnl != null && (
-              <div className="tdc-meta-item"><span>Live PnL (inkl. Gebühren)</span><b className={`mono ${c.live_pnl >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-live-pnl-${t.id}`}>{c.live_pnl >= 0 ? '+' : ''}{c.live_pnl.toFixed(2)} $</b></div>
+              <div className="tdc-meta-item" title="Wie Unrealisierter PnL, aber abzüglich aller schon angefallenen Gebühren (Entry-Fee, ggf. TP1-Teilverkauf) – der ehrliche „was bleibt wirklich übrig“-Wert."><span>Live PnL (inkl. Gebühren)</span><b className={`mono ${c.live_pnl >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-live-pnl-${t.id}`}>{c.live_pnl >= 0 ? '+' : ''}{c.live_pnl.toFixed(2)} $</b></div>
             )}
-            <div className="tdc-meta-item"><span>Dauer</span><b className="mono">{fmtDur(c.duration_seconds)}</b></div>
-            <div className="tdc-meta-item"><span>R-Vielfaches</span><b className={`mono ${(c.r_multiple || 0) >= 0 ? 'text-long' : 'text-short'}`}>{c.r_multiple != null ? `${c.r_multiple}R` : '—'}</b></div>
+            <div className="tdc-meta-item" title="Wie lange der Trade offen ist bzw. war."><span>Dauer</span><b className="mono">{fmtDur(c.duration_seconds)}</b></div>
+            <div className="tdc-meta-item" title="PnL gemessen in „R“ = geplantes Risiko (Abstand Entry → initialer SL × Menge). +1R = einen Risiko-Einsatz gewonnen, −1R = SL voll getroffen. Macht Trades unterschiedlicher Größe vergleichbar – die KI wird u.a. daran gemessen."><span>R-Vielfaches</span><b className={`mono ${(c.r_multiple || 0) >= 0 ? 'text-long' : 'text-short'}`}>{c.r_multiple != null ? `${c.r_multiple}R` : '—'}</b></div>
             {!closed && c.upnl_pct_margin != null && (
-              <div className="tdc-meta-item"><span>uPnL % auf Margin (wie Bitunix)</span><b className={`mono ${(c.upnl_pct_margin || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-upnl-pct-margin-${t.id}`}>{fmtPct(c.upnl_pct_margin)}</b></div>
+              <div className="tdc-meta-item" title="Unrealisierter PnL in % der eingesetzten Margin – exakt die Zahl, die Bitunix in der Position anzeigt. Der Hebel wirkt hier voll: 1% Kursbewegung × Hebel 10 = 10%."><span>uPnL % auf Margin (wie Bitunix)</span><b className={`mono ${(c.upnl_pct_margin || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-upnl-pct-margin-${t.id}`}>{fmtPct(c.upnl_pct_margin)}</b></div>
             )}
-            <div className="tdc-meta-item"><span>PnL % auf Margin</span><b className={`mono ${(c.pnl_pct_margin || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-pnl-pct-margin-${t.id}`}>{c.pnl_pct_margin != null ? fmtPct(c.pnl_pct_margin) : '—'}</b></div>
-            <div className="tdc-meta-item"><span>PnL % Positionsgröße</span><b className={`mono ${(c.pnl_pct || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-meta-pnl-pct-${t.id}`}>{c.pnl_pct != null ? fmtPct(c.pnl_pct) : '—'}</b></div>
-            <div className="tdc-meta-item"><span>PnL % Kapital</span><b className={`mono ${(c.pnl_pct_capital || 0) >= 0 ? 'text-long' : 'text-short'}`}>{c.pnl_pct_capital != null ? fmtPct(c.pnl_pct_capital) : '—'}</b></div>
-            <div className="tdc-meta-item"><span>Risk</span><b className="mono">{c.risk_usd ? `${c.risk_usd} $` : '—'}</b></div>
+            <div className="tdc-meta-item" title="PnL (inkl. Gebühren) in % der eingesetzten Margin – dein tatsächlicher Return auf das gebundene Kapital."><span>PnL % auf Margin</span><b className={`mono ${(c.pnl_pct_margin || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-pnl-pct-margin-${t.id}`}>{c.pnl_pct_margin != null ? fmtPct(c.pnl_pct_margin) : '—'}</b></div>
+            <div className="tdc-meta-item" title="PnL in % des gesamten Positionswerts (Margin × Hebel) – entspricht der reinen Kursbewegung, ohne Hebel-Effekt."><span>PnL % Positionsgröße</span><b className={`mono ${(c.pnl_pct || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-meta-pnl-pct-${t.id}`}>{c.pnl_pct != null ? fmtPct(c.pnl_pct) : '—'}</b></div>
+            <div className="tdc-meta-item" title="PnL in % des Strategie-Kapitals – zeigt, wie stark dieser eine Trade das Gesamtkapital bewegt hat."><span>PnL % Kapital</span><b className={`mono ${(c.pnl_pct_capital || 0) >= 0 ? 'text-long' : 'text-short'}`}>{c.pnl_pct_capital != null ? fmtPct(c.pnl_pct_capital) : '—'}</b></div>
+            <div className="tdc-meta-item" title="Geplantes Risiko in $: Abstand Entry → initialer SL × Menge. Das verlierst du (plus Gebühren), wenn der SL voll trifft."><span>Risk</span><b className="mono">{c.risk_usd ? `${c.risk_usd} $` : '—'}</b></div>
             {(() => {
               const risk = (t.qty && t.entry && (t.initial_sl || t.sl))
                 ? Math.abs(t.entry - (t.initial_sl || t.sl)) * t.qty : 0;
@@ -168,10 +168,10 @@ const TradeDetailCard = ({ t, stratName, getCoinName, onChanged, onShowChart }) 
                 </div>
               );
             })()}
-            <div className="tdc-meta-item"><span>Hebel</span><b className="mono">{t.leverage ? `${t.leverage}x` : '—'}</b></div>
-            <div className="tdc-meta-item"><span>Kapital</span><b className="mono">{t.max_capital ? `${t.max_capital} $` : '—'}</b></div>
-            <div className="tdc-meta-item"><span>Menge</span><b className="mono">{t.qty ?? '—'}</b></div>
-            <div className="tdc-meta-item"><span>TP1 getroffen</span><b className="mono">{t.tp1_hit ? 'Ja' : 'Nein'}</b></div>
+            <div className="tdc-meta-item" title="Gewählter Hebel: Positionswert = Kapital × Hebel. Höherer Hebel = gleiche Kursbewegung wirkt stärker auf die Margin – und die Gebühren steigen mit, weil sie auf den vollen Positionswert berechnet werden."><span>Hebel</span><b className="mono">{t.leverage ? `${t.leverage}x` : '—'}</b></div>
+            <div className="tdc-meta-item" title="Eingesetzte Margin in $ – das für diesen Trade gebundene Kapital."><span>Kapital</span><b className="mono">{t.max_capital ? `${t.max_capital} $` : '—'}</b></div>
+            <div className="tdc-meta-item" title="Gehandelte Stückzahl des Coins: Positionswert (Kapital × Hebel) ÷ Entry-Preis."><span>Menge</span><b className="mono">{t.qty ?? '—'}</b></div>
+            <div className="tdc-meta-item" title="Ob das erste Teilziel (TP1) erreicht wurde: dort wird ein Teil der Position verkauft und der SL Richtung Einstand gezogen – Gewinn sichern, Rest Richtung TP Full laufen lassen."><span>TP1 getroffen</span><b className="mono">{t.tp1_hit ? 'Ja' : 'Nein'}</b></div>
           </div>
 
           {(t.ai_reasoning || t.setup || t.decision_id || t.strategy_id === 'ai_trader') && (

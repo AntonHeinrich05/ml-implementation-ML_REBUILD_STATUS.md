@@ -291,6 +291,34 @@ async def trade_explain(trade_id: str):
                              if risk_usd and roundtrip else None),
         "fee_guard_min_sl_pct": round(fee_guard_min_sl_pct(fee_pct, fg_mult), 3),
     }
+    # Aktueller Stand (offen) bzw. Ergebnis-Zerlegung (geschlossen) – nutzt
+    # dieselbe Anreicherung wie die Trade-Karte (_enrich_trade).
+    t = _enrich_trade(t, scanner.current_price(t["symbol"]) if t.get("status") == "open" else None)
+    comp = t.get("computed") or {}
+    trade_state = {"status": t.get("status"),
+                   "r_multiple": comp.get("r_multiple"),
+                   "duration_seconds": comp.get("duration_seconds")}
+    if t.get("status") == "open":
+        trade_state.update({
+            "current_price": comp.get("current_price"),
+            "unrealized_pnl": comp.get("unrealized_pnl"),
+            "live_pnl": comp.get("live_pnl"),
+            "upnl_pct_margin": comp.get("upnl_pct_margin"),
+            "sl_distance_pct": comp.get("sl_distance_pct"),
+            "tp1_distance_pct": comp.get("tp1_distance_pct"),
+            "tpf_distance_pct": comp.get("tpf_distance_pct"),
+        })
+    else:
+        fees_total = float(t.get("fees_paid") or 0)
+        net = float(t.get("realized_pnl") or 0)
+        trade_state.update({
+            "exit_price": t.get("exit_price"), "result": t.get("result"),
+            "realized_pnl_net": round(net, 4),
+            "fees_paid": round(fees_total, 4),
+            "gross_pnl": round(net + fees_total, 4),
+            "pnl_pct_margin": comp.get("pnl_pct_margin"),
+            "closed_at": t.get("closed_at"),
+        })
     decision = None
     if t.get("decision_id") and state.db is not None:
         d = await state.db.ai_decisions.find_one({"id": t["decision_id"]}, {"_id": 0})
@@ -315,7 +343,8 @@ async def trade_explain(trade_id: str):
     keys = ("id", "symbol", "side", "mode", "status", "setup", "ai_reasoning",
             "ai_news_impact", "ai_confidence", "ai_size_reason", "ai_levels_reason",
             "opened_at", "strategy_id", "data_collection", "rethink_note", "rethink_ts")
-    return {"trade": {k: t.get(k) for k in keys}, "facts": facts, "decision": decision}
+    return {"trade": {k: t.get(k) for k in keys}, "facts": facts,
+            "state": trade_state, "decision": decision}
 
 
 @router.post("/api/autotrade/trade/{trade_id}/rethink")

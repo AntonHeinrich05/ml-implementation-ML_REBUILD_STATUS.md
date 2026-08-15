@@ -794,17 +794,18 @@ class AITradeManager:
                 "'hold' nur, wenn der Trade wirklich noch Sinn ergibt.\n\n"
                 f"=== DER TRADE ===\n{trades_text([trade], {sym: price})}\n\n"
                 + (f"=== MARKT JETZT ===\n{market}\n\n" if market else "")
-                + 'Antworte NUR mit validem JSON: {"actions": [{"trade_id": "' + trade_id + '", '
+                + 'Antworte NUR mit validem JSON und HÖCHSTENS EINER Aktion: '
+                  '{"actions": [{"trade_id": "' + trade_id + '", '
                   '"action": "hold|close|partial_close|adjust_sl|adjust_tp|secure_profit", '
                   '"value": Zahl|null, "pct": Zahl|null, "target": "tp1|tpf", '
-                  '"reason": "1-2 Sätze Deutsch"}], '
-                  '"note": "2-3 Sätze: These noch intakt? Empfehlung + Begründung"}')
+                  '"reason": "1 Satz Deutsch"}], '
+                  '"note": "max. 2 Sätze: These noch intakt? Empfehlung + Kernargument"}')
             text, provider, model = await self.engine.generate_for_role(
                 self.ROLE, prompt, TRADE_MANAGER_SYSTEM, temperature=0.25)
             data = self.engine._parse_json(text)
             note = str(data.get("note", ""))[:600]
             applied, skipped = [], []
-            for act in (data.get("actions") or [])[:3]:
+            for act in (data.get("actions") or [])[:1]:
                 if not isinstance(act, dict):
                     continue
                 action = str(act.get("action") or "hold").lower()

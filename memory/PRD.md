@@ -163,6 +163,12 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
   1 kleiner LLM-Call, Aktionen laufen durch die geprüfte apply_action-Schicht)
 - Tests: iteration_26 alles grün (Backend 9/9, Frontend 100%, echter LLM-Call verifiziert)
 
+## ML-Umbau Fortsetzung (15.06., Paket 3: Werte-Tooltips + Detail-Zerlegung)
+- Alle Meta-Werte der Trade-Karte mit ausführlichen Hover-Erklärungen
+- Details-Modal: Sektion „AKTUELLER STAND"/„ERGEBNIS" mit PnL-Zerlegung (Brutto − Gebühren = Netto, R)
+- „Überdenken" token-sparsamer (max. 1 Aktion, 2-Sätze-Note, weiterhin nur auf Klick)
+- iteration_27: Backend 24/24, Frontend 100%
+
 ## Backlog / Nächste Aufgaben
 - P0: User: Render-Deploy (aktiviert 0.7a/0.7b + Reset + Trade-Karte + Fee-Paket in Prod), danach Reset-Button 1× drücken und Migration 0.5 + Reward-Backfill
 - P1: ~1 Woche Prod-Daten, dann Regime-v2-Verteilung nur lesend prüfen; erst danach über 0.7c (regime_engine-Brücke) entscheiden
