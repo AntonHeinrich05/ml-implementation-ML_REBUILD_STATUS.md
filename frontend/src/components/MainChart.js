@@ -3,6 +3,7 @@ import { createChart, CandlestickSeries, LineSeries } from 'lightweight-charts';
 import useLiquidityOverlay from '../hooks/useLiquidityOverlay';
 import useHeatmapOverlay from '../hooks/useHeatmapOverlay';
 import useTradeMarkers from '../hooks/useTradeMarkers';
+import RegimeBadge from './RegimeBadge';
 import './MainChart.css';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -400,6 +401,7 @@ const MainChart = ({ symbol, candleData, signal, onClearSignal }) => {
         <div className="chart-title">
           <span className="mono">{symbol}</span>
           <span className="chart-subtitle">{RANGES[range].subtitle} · LIVE · {bars} bars</span>
+          <RegimeBadge symbol={symbol} />
           <span className="chart-range-dd" data-testid="chart-range-group" ref={rangeDdRef}>
             <button
               className={`chart-liq-toggle range ${range !== 'live' ? 'on' : ''}`}

@@ -161,9 +161,12 @@ DEFAULT_AI_CONFIG = {
     "smart_skip_move_pct": 0.15,
     # Trade-Rahmen (global fürs ganze KI-Team, gilt für jeden Trade):
     # CRV-Spanne (TP1 vs. SL) in der sich die KI frei bewegen darf.
-    # crv_max = 0 -> keine Obergrenze (bisheriges Verhalten).
+    # CRV-Rahmen (TP1 relativ zum SL), von der KI pro Trade frei innerhalb der
+    # Spanne wählbar. crv_max Standard 4 (User 15.06.): deckelt unrealistisch
+    # weite TPs; 0 = keine Obergrenze bleibt wählbar. Prod-Hinweis: eine bereits
+    # gespeicherte 0 in der Prod-Config bleibt 0 – einmal im Setup umstellen.
     "crv_min": 1.2,
-    "crv_max": 0,
+    "crv_max": 4.0,
     # Hebel-Modus: "coin" = Coin-Trade-Settings entscheiden (bisheriges
     # Verhalten) | "auto" = KI wählt pro Trade frei bis lev_auto_max |
     # "fixed" = immer fester Hebel lev_fixed.
@@ -226,7 +229,9 @@ ANALYSIS_SYSTEM = (
     '"sl_pct": 0.2-3.0, "tp1_pct": 0.3-4.0, "tpf_pct": 0.5-8.0, '
     '"capital_pct": 10-100, '
     '"news_impact": "positive|negative|neutral", "strategy_candidate_id": null, '
-    '"reasoning": "1-2 Sätze auf Deutsch"}], '
+    '"reasoning": "1-2 Sätze auf Deutsch", '
+    '"size_reason": "1 kurzer Satz: warum diese Positionsgröße (capital_pct/Hebel)", '
+    '"levels_reason": "1 kurzer Satz: warum SL und TP genau dort liegen"}], '
     '"new_strategies": [{"name": "...", "thesis": "...", "rules_text": "...", '
     '"symbols": ["BTCUSDT"], "learned_from": "..."}], '
     '"config_changes": [{"symbol": "BTCUSDT", "changes": {"leverage": 8}, "reason": "kurz"}]}\n'
@@ -298,7 +303,9 @@ ANALYSIS_SYSTEM_LEAN = (
     '"sl_pct": 0.2-3.0, "tp1_pct": 0.3-4.0, "tpf_pct": 0.5-8.0, '
     '"capital_pct": 10-100, '
     '"news_impact": "positive|negative|neutral", "strategy_candidate_id": null, '
-    '"reasoning": "1-2 Sätze auf Deutsch"}], '
+    '"reasoning": "1-2 Sätze auf Deutsch", '
+    '"size_reason": "1 kurzer Satz: warum diese Positionsgröße (capital_pct/Hebel)", '
+    '"levels_reason": "1 kurzer Satz: warum SL und TP genau dort liegen"}], '
     '"new_strategies": [{"name": "...", "thesis": "...", "rules_text": "...", '
     '"symbols": ["BTCUSDT"], "learned_from": "..."}], '
     '"config_changes": [{"symbol": "BTCUSDT", "changes": {"leverage": 8}, "reason": "kurz"}]}\n'
@@ -498,6 +505,20 @@ class AIEngine:
                     {"$set": {"provider": new_prov, "model": new_mod}},
                     upsert=True,
                 )
+            # Einmalige Migration (User 15.06.): gespeichertes crv_max=0 (alte
+            # Voreinstellung "keine Obergrenze") -> neuer Standard 4. Wer danach
+            # bewusst wieder 0 wählt, bleibt bei 0 (Marker verhindert Wiederholung).
+            if not doc.get("crv_max_migrated_v1") and float(doc.get("crv_max", 0) or 0) == 0:
+                self.config["crv_max"] = 4.0
+                await self.db.settings.update_one(
+                    {"_id": "ai_trader_config"},
+                    {"$set": {"crv_max": 4.0, "crv_max_migrated_v1": True}},
+                    upsert=True)
+                logger.info("AI config: crv_max 0 -> 4.0 migriert (Deckel gegen unrealistisch weite TPs)")
+            elif not doc.get("crv_max_migrated_v1"):
+                await self.db.settings.update_one(
+                    {"_id": "ai_trader_config"},
+                    {"$set": {"crv_max_migrated_v1": True}}, upsert=True)
         else:
             await self.db.settings.insert_one({"_id": "ai_trader_config", **self.config})
         # Self-Tuning-Guard: von der KI selbst gesetzte Werte außerhalb der
@@ -1499,6 +1520,9 @@ class AIEngine:
         tp1_pct = max(tp1_pct, min(cap, sl_pct * crv_min))
         if crv_max >= crv_min:
             tp1_pct = min(tp1_pct, sl_pct * crv_max)
+            # TP Full ebenfalls deckeln (User 15.06.: keine unrealistisch weiten
+            # Ziele mehr): max. 2× crv_max, bei Standard 4 also 8R.
+            tpf_pct = min(tpf_pct, sl_pct * crv_max * 2)
         return tp1_pct, max(tpf_pct, tp1_pct)
 
     def _frame_leverage(self, dec: Dict, is_swing: bool) -> float:
@@ -1853,6 +1877,8 @@ class AIEngine:
                         "leverage": self._safe_lev(d.get("leverage")),
                         "news_impact": d.get("news_impact", "neutral"),
                         "reasoning": str(d.get("reasoning", ""))[:500],
+                        "size_reason": (str(d.get("size_reason", "") or "")[:200] or None),
+                        "levels_reason": (str(d.get("levels_reason", "") or "")[:200] or None),
                         "strategy_candidate_id": str(d.get("strategy_candidate_id") or "") or None,
                         "price": snaps[sym]["price"],
                         "rsi": snaps[sym]["rsi"],
@@ -2150,6 +2176,8 @@ class AIEngine:
             "ai_confidence": dec["confidence"],
             "ai_reasoning": dec["reasoning"],
             "ai_news_impact": dec.get("news_impact", "neutral"),
+            "ai_size_reason": dec.get("size_reason"),
+            "ai_levels_reason": dec.get("levels_reason"),
             "decision_id": dec.get("id"),
             "use_ai_levels": bool(self.config.get("use_ai_levels")) or is_swing,
             "ai_horizon": "swing" if is_swing else "scalp",

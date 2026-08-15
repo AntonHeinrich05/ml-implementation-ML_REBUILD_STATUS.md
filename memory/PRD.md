@@ -151,6 +151,18 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - Tests: test_regime_v2_and_gate_domain.py 11/11, Testing-Agent iteration_25:
   Backend 100% (16/16) + Frontend 100%, keine Regressionen.
 
+## ML-Umbau Fortsetzung (15.06., Paket 2: Erklärbarkeit + Kontrolle, 8. Session)
+- **CRV-Deckel**: crv_max Standard 4 + einmalige Migration (gespeicherte 0 → 4),
+  TP Full zusätzlich auf 2×crv_max gedeckelt (Fix für „TP unrealistisch weit weg")
+- **Regime-Badge** über dem Haupt-Chart (GET /api/ai/regime/{symbol}, 60s-Refresh,
+  ausführlicher Tooltip, Tages-Bias)
+- **Trade-Erklärung**: „Details"-Modal (GET /api/autotrade/trade/{id}/explain, 0 LLM-Kosten):
+  volle Begründung, warum Positionsgröße/SL/TP (neue LLM-Felder size_reason/levels_reason),
+  Fees, Markt beim Entry; ausführliche Hover-Tooltips auf Setup-/Konfidenz-/News-Badges
+- **„Trade überdenken"**: POST /api/autotrade/trade/{id}/rethink (Admin, 15min-Cooldown/Trade,
+  1 kleiner LLM-Call, Aktionen laufen durch die geprüfte apply_action-Schicht)
+- Tests: iteration_26 alles grün (Backend 9/9, Frontend 100%, echter LLM-Call verifiziert)
+
 ## Backlog / Nächste Aufgaben
 - P0: User: Render-Deploy (aktiviert 0.7a/0.7b + Reset + Trade-Karte + Fee-Paket in Prod), danach Reset-Button 1× drücken und Migration 0.5 + Reward-Backfill
 - P1: ~1 Woche Prod-Daten, dann Regime-v2-Verteilung nur lesend prüfen; erst danach über 0.7c (regime_engine-Brücke) entscheiden

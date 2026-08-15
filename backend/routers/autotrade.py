@@ -248,6 +248,91 @@ async def close_trade(trade_id: str, _: bool = Depends(require_admin)):
     return {"status": "success", "result": res}
 
 
+@router.get("/api/autotrade/trade/{trade_id}/explain")
+async def trade_explain(trade_id: str):
+    """Ausführliche Trade-Erklärung ohne LLM-Kosten: Fakten aus dem Trade-Doc
+    (SL/TP-Distanzen, CRV, Risiko, Fees, Positionsgröße) + volle KI-Entscheidung
+    aus ai_decisions (Begründung, size/levels_reason, Regime beim Entry)."""
+    t = await state.db.auto_trades.find_one({"id": trade_id}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="Trade not found")
+    entry = float(t.get("entry") or 0)
+    qty = float(t.get("qty") or 0)
+    sl0 = float(t.get("initial_sl") or t.get("sl") or 0)
+    tp1 = float(t.get("tp1") or 0)
+    tpf = float(t.get("tpf") or 0)
+    margin = float(t.get("max_capital") or 0)
+    lev = float(t.get("leverage") or 1)
+    fee_pct = float(t.get("fee_percent", 0.06) or 0.06)
+    sl_dist = abs(entry - sl0) / entry * 100 if entry and sl0 else None
+    tp1_dist = abs(tp1 - entry) / entry * 100 if entry and tp1 else None
+    tpf_dist = abs(tpf - entry) / entry * 100 if entry and tpf else None
+    risk_usd = abs(entry - sl0) * qty if entry and sl0 and qty else None
+    roundtrip = 2 * entry * qty * fee_pct / 100 if entry and qty else None
+    from services.ai_engine import ai_engine
+    from services.bitunix_trade import fee_guard_min_sl_pct
+    fg_mult = float((ai_engine.config or {}).get("fee_guard_mult", 4.0) or 0)
+    facts = {
+        "entry": entry, "initial_sl": sl0 or None, "tp1": tp1 or None,
+        "tpf": tpf or None,
+        "sl_dist_pct": round(sl_dist, 3) if sl_dist is not None else None,
+        "tp1_dist_pct": round(tp1_dist, 3) if tp1_dist is not None else None,
+        "tpf_dist_pct": round(tpf_dist, 3) if tpf_dist is not None else None,
+        "crv_tp1": round(tp1_dist / sl_dist, 2) if sl_dist and tp1_dist else None,
+        "crv_tpf": round(tpf_dist / sl_dist, 2) if sl_dist and tpf_dist else None,
+        "risk_usd": round(risk_usd, 2) if risk_usd is not None else None,
+        "risk_pct_of_margin": (round(risk_usd / margin * 100, 1)
+                               if margin and risk_usd else None),
+        "margin_usdt": margin or None, "leverage": lev,
+        "notional_usdt": round(margin * lev, 2) if margin else None,
+        "fee_percent": fee_pct,
+        "roundtrip_fees_usdt": round(roundtrip, 4) if roundtrip else None,
+        "fees_vs_risk_pct": (round(roundtrip / risk_usd * 100, 1)
+                             if risk_usd and roundtrip else None),
+        "fee_guard_min_sl_pct": round(fee_guard_min_sl_pct(fee_pct, fg_mult), 3),
+    }
+    decision = None
+    if t.get("decision_id") and state.db is not None:
+        d = await state.db.ai_decisions.find_one({"id": t["decision_id"]}, {"_id": 0})
+        if d:
+            snapf = ((d.get("entry_market_snapshot") or {}).get("features")) or {}
+            decision = {
+                "reasoning": d.get("reasoning"),
+                "size_reason": d.get("size_reason"),
+                "levels_reason": d.get("levels_reason"),
+                "confidence": d.get("confidence"),
+                "news_impact": d.get("news_impact"),
+                "setup": d.get("setup"),
+                "model": d.get("model"),
+                "capital_pct": d.get("capital_pct"),
+                "gate_p_win": (d.get("gate_shadow") or {}).get("p_win"),
+                "regime": snapf.get("regime"),
+                "regime_features": {k: snapf.get(k) for k in
+                                    ("rsi", "vol_rank", "vol_basis", "daily_bias",
+                                     "trend_1d_pct", "trend_3d_pct", "range_pos",
+                                     "volatility_pct") if snapf.get(k) is not None},
+            }
+    keys = ("id", "symbol", "side", "mode", "status", "setup", "ai_reasoning",
+            "ai_news_impact", "ai_confidence", "ai_size_reason", "ai_levels_reason",
+            "opened_at", "strategy_id", "data_collection", "rethink_note", "rethink_ts")
+    return {"trade": {k: t.get(k) for k in keys}, "facts": facts, "decision": decision}
+
+
+@router.post("/api/autotrade/trade/{trade_id}/rethink")
+async def trade_rethink(trade_id: str, _: bool = Depends(require_admin)):
+    """'Trade überdenken': fokussierter Einzel-Review dieses offenen Trades durch
+    die Trade-Manager-KI (1 kleiner LLM-Call, Cooldown 15 min pro Trade).
+    Empfohlene Aktionen werden über die geprüfte apply_action-Schicht direkt
+    ausgeführt (User-Freigabe 15.06.) – alle bestehenden Guards gelten."""
+    from services.ai_trade_manager import trade_manager
+    res = await trade_manager.review_single(trade_id)
+    if res.get("status") == "cooldown":
+        raise HTTPException(status_code=429, detail=res.get("detail"))
+    if res.get("status") == "error":
+        raise HTTPException(status_code=400, detail=res.get("detail", "Review fehlgeschlagen"))
+    return res
+
+
 @router.post("/api/autotrade/trade/{trade_id}/action")
 async def manual_trade_action(trade_id: str, body: Dict, _: bool = Depends(require_admin)):
     """Manuelle Aktion auf einem offenen Trade (Trades → Offene Trades).

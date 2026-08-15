@@ -155,6 +155,18 @@ async def ai_trader_reset(body: Dict, request: Request,
     return {"status": "ok", **details}
 
 
+@router.get("/api/ai/regime/{symbol}")
+async def ai_regime(symbol: str):
+    """Aktuelles Markt-Regime (v2) eines Symbols – frisch aus dem Kerzen-Puffer
+    gerechnet (für das Regime-Badge über dem Haupt-Chart)."""
+    from services.ai_market_observer import market_observer
+    snap = market_observer.entry_snapshot(symbol.upper())
+    return {"symbol": symbol.upper(),
+            "features": (snap or {}).get("features"),
+            "ts": (snap or {}).get("ts"),
+            "source": (snap or {}).get("source")}
+
+
 def _skipped_wish_items(doc: Dict) -> list:
     """Zurückgestellte Lektions-Wünsche als Objekte (mit stabiler id).
     Alt-Format (reine Strings) wird on-the-fly konvertiert."""

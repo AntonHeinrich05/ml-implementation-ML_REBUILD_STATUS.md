@@ -1,5 +1,104 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-06-15, 8. Handover, 2. Paket)
+- Nach dem 0.7a/0.7b-Paket (unten) im selben Handover UMGESETZT (User-Freigaben 15.06.):
+  CRV-Deckel Standard 4, Regime-Badge über dem Haupt-Chart, ausführliche
+  Trade-Erklärung ("Details"-Modal), "Trade überdenken"-Button, Hover-Erklärungen.
+  Details: Abschnitt "Paket 2 UMGESETZT" direkt hierunter.
+- % geschafft grob: 74%
+
+## Paket 2 UMGESETZT (2026-06-15) — CRV-Deckel, Regime-Badge, Trade-Erklärung, Überdenken
+
+### Änderungen Datei für Datei (git-artig erklärt)
+1. **services/ai_engine.py**
+   - DEFAULT crv_max: 0 → 4.0 (User: "nicht zu streng, weiter viele Trades,
+     nur keine komplett komischen Einstiege"). UI-Erklärung: TP1 darf max. 4×
+     SL-Distanz sein.
+   - `load_config()`: EINMALIGE Migration `crv_max_migrated_v1` – gespeichertes
+     crv_max=0 (alte Voreinstellung) wird beim ersten Start nach Deploy auf 4.0
+     gehoben. Wer danach bewusst wieder 0 wählt, bleibt bei 0 (Marker verhindert
+     Wiederholung). → Greift in Prod automatisch beim Render-Deploy.
+   - `_apply_crv_frame()`: NEU wird auch TP Full gedeckelt: tpf ≤ 2× crv_max × SL
+     (bei Standard 4 also max. 8R). Vorher war nur TP1 gedeckelt – Ursache der
+     "TP Full unrealistisch weit weg"-Screenshots.
+   - Entscheidungs-JSON-Schema (beide Prompt-Varianten): 2 neue optionale Felder
+     `size_reason` ("warum diese Positionsgröße") und `levels_reason` ("warum
+     SL/TP genau dort") – je 1 kurzer Satz, minimale Token-Mehrkosten. Werden in
+     der Decision gespeichert (je [:200]) und via Signal ans Trade-Doc kopiert
+     (ai_size_reason / ai_levels_reason).
+2. **services/ai_trade_manager.py**
+   - NEU `review_single(trade_id)`: fokussierter Einzel-Trade-Review ("Trade
+     überdenken"). Nutzt dieselbe geprüfte `apply_action`-Schicht wie das normale
+     Review (ALLE Guards gelten: manuelle/externe Trades blockiert,
+     Datensammel-Trades blockiert, Aktions-Limits, SL-Klemmen). Cooldown 15 min
+     pro Trade (rethink_ts am Trade-Doc), Ergebnis-Notiz als rethink_note
+     gespeichert. Empfohlene Aktionen werden DIREKT ausgeführt (User-Freigabe;
+     Trades sind paper, Live-Close ginge über die verifizierte Börsen-Schicht).
+3. **routers/autotrade.py**
+   - NEU GET /api/autotrade/trade/{id}/explain (öffentlich, 0 LLM-Kosten):
+     Fakten (SL/TP-Distanzen in %, CRV TP1/TPF, Risiko $ und % der Margin,
+     Margin×Hebel=Positionswert, Roundtrip-Fees, Fees-vs-Risiko, Fee-Wächter-
+     Mindest-SL) + volle Decision aus ai_decisions (reasoning, size/levels_reason,
+     Konfidenz, Modell, Gate p_win, Regime-Features beim Entry).
+   - NEU POST /api/autotrade/trade/{id}/rethink (Admin): ruft review_single;
+     429 bei Cooldown.
+4. **routers/ai.py**: NEU GET /api/ai/regime/{symbol} – frische Regime-v2-Features
+   aus dem Kerzen-Puffer (fürs Chart-Badge).
+5. **services/bitunix_trade.py**: Trade-Doc speichert zusätzlich ai_size_reason,
+   ai_levels_reason.
+6. **frontend/src/components/TradeAIDetails.js (NEU)**: "Details"-Button + Modal
+   (Sektionen: Volle Begründung / Warum diese Positionsgröße / Warum SL-TP dort
+   inkl. Fee-Zeile / Markt beim Entry / Letztes Überdenken) + "Trade überdenken"-
+   Button (nur offene ai_trader-Trades). Exportiert SETUP_EXPLAIN- und
+   REGIME-Erklärungs-Maps (eine Quelle für alle Tooltips).
+7. **frontend/src/components/RegimeBadge.js (NEU)**: Badge im Chart-Header
+   (Regime deutsch + Vol-Suffix + 24h-Bias, 60s-Refresh, ausführlicher
+   Hover-Tooltip). Eingebunden in MainChart.js neben dem Chart-Untertitel.
+8. **frontend/src/components/PerformanceAnalytics.js**: Setup-/Konfidenz-/News-
+   Badges mit ausführlichen Hover-Erklärungen; TradeAIDetails im KI-Block;
+   Block erscheint jetzt für alle ai_trader-Trades (auch alte mit decision_id).
+9. **CSS**: PerformanceAnalytics.css (tdx-Modal), MainChart.css (regime-badge).
+
+### data-testids (für Tests)
+chart-regime-badge, chart-regime-bias, trade-explain-btn-{id},
+trade-explain-modal-{id}, trade-explain-close-{id}, trade-rethink-btn-{id},
+trade-rethink-note-{id}, trade-rethink-msg-{id}.
+
+### Testing-Agent iteration_26 (alles grün) + Nacharbeit
+- Backend 9/9, Frontend 100%, echter rethink-LLM-Call ok (2.4s, groq), 429-Cooldown ok.
+- Nacharbeit: Cooldown-/401-Feedback jetzt INLINE unter dem Button
+  (trade-rethink-msg-{id}), weil der zentrale toast-Wrapper error-Popups per
+  Design in die Benachrichtigungs-Glocke umleitet (lib/toast.js) – sonst wirkte
+  der Klick "stumm".
+- Fehlalarm des Testing Agents geklärt: "KI-Trader in Dev aktiv" war NICHT die
+  LLM-Engine (enabled=false verifiziert), sondern der normale Paper-Trade-Monitor
+  + Kill-Switch, der die Seed-Trades mit unrealistischem Entry sofort per SL
+  schloss. Erwartetes Verhalten, keine Leitplanken-Verletzung.
+
+### Bewusste Entscheidungen / Risiken
+- crv_max-Migration ist idempotent und respektiert spätere User-Wahl (Marker).
+- TPF-Deckel 2×crv_max: bewusst großzügig (Runner-Ziele), passt zur alten
+  Prompt-Obergrenze tpf_pct ≤ 8% bei sl bis 3% – kein Bruch fürs Lernen.
+- rethink nutzt source="ki" → Datensammel-Trades (DATEN-Badge) werden von
+  Aktionen NICHT angefasst (Label-Qualität!), die KI-Notiz kommt trotzdem.
+- explain-Endpoint ist GET/öffentlich wie die übrigen Lese-Endpoints.
+
+### Idee des Users, notiert für später (nicht gebaut)
+"Prüfer-KI": eine zweite KI, die Entscheidungen der ersten laufend gegenprüft.
+Teilweise existiert das schon (Trade-Manager-Review alle X min + ML-Gate-Shadow
+als statistischer Prüfer). Ausbaustufe wäre: billiges Modell prüft jede
+LONG/SHORT-Decision VOR dem Emit (1 Mini-Call, nur bei Konfidenz nahe der
+Schwelle, Token-Budget beachten). Erst nach Gate-v1-Bewertung entscheiden –
+das Gate könnte dieselbe Rolle kostenlos übernehmen.
+
+### Offener Plan "Erklärbarkeit Schritt für Schritt" (User 15.06.)
+- [x] Tooltips: Setup-Badges, Konfidenz, News, Fees-vs-Risiko, Regime-Badge
+- [x] Details-Modal mit Größen-/Level-Begründung + Fee-Zeile
+- [ ] Nächster Schritt (P2): Tooltips für ALLE Meta-Werte der Trade-Karte
+      (uPnL % auf Margin, R-Vielfaches, PnL % Kapital, Menge, TP1 getroffen …)
+      – gleiche Machart, title-Attribute in PerformanceAnalytics.js Meta-Grid
+- [ ] P2: Erklär-Seite/Glossar (alle Begriffe zentral), verlinkt aus Tooltips
+
 ## Aktueller Stand (Datum: 2026-06-15, 8. Handover)
 - Aktive Phase: Fix 0.7a + 0.7b UMGESETZT (Gate-Shadow krypto-only, Regime v2 mit
   Perzentil-Vol/Hysterese/ehrlichem Breakout, Mehr-Horizont-Trend 1d/3d) sowie drei

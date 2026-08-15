@@ -3,6 +3,7 @@ import { TrendUp, TrendDown, Target, Clock, ChartBar, Lightning, CheckCircle, XC
 import { toast } from '../lib/toast';
 import { authHeaders, isAdmin } from '../auth';
 import NewTradeModal from './NewTradeModal';
+import TradeAIDetails, { SETUP_EXPLAIN } from './TradeAIDetails';
 import './PerformanceAnalytics.css';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -173,15 +174,16 @@ const TradeDetailCard = ({ t, stratName, getCoinName, onChanged, onShowChart }) 
             <div className="tdc-meta-item"><span>TP1 getroffen</span><b className="mono">{t.tp1_hit ? 'Ja' : 'Nein'}</b></div>
           </div>
 
-          {(t.ai_reasoning || t.setup) && (
+          {(t.ai_reasoning || t.setup || t.decision_id || t.strategy_id === 'ai_trader') && (
             <div className="tdc-ai" data-testid={`trade-ai-context-${t.id}`}>
               <div className="tdc-tl-title">KI-BEGRÜNDUNG</div>
               <div className="tdc-ai-tags">
-                {t.setup && <span className="badge badge-setup" data-testid={`trade-ai-setup-${t.id}`}>{String(t.setup).replace(/_/g, ' ')}</span>}
-                {t.ai_confidence != null && <span className="badge">Konfidenz {t.ai_confidence}%</span>}
-                {t.ai_news_impact && t.ai_news_impact !== 'neutral' && <span className="badge">News: {t.ai_news_impact}</span>}
+                {t.setup && <span className="badge badge-setup" title={SETUP_EXPLAIN[t.setup] || 'Gehandeltes Setup aus dem Strategie-Playbook der KI'} data-testid={`trade-ai-setup-${t.id}`}>{String(t.setup).replace(/_/g, ' ')}</span>}
+                {t.ai_confidence != null && <span className="badge" title="Wie sicher sich die KI bei diesem Entry war (0-100%). Nur Entscheidungen über der eingestellten Mindest-Konfidenz werden überhaupt gehandelt.">Konfidenz {t.ai_confidence}%</span>}
+                {t.ai_news_impact && t.ai_news_impact !== 'neutral' && <span className="badge" title="Einschätzung der Nachrichtenlage zum Entry-Zeitpunkt: bullish/positive = News sprachen für steigende Kurse, bearish/negative = für fallende. Die konkreten Schlagzeilen stehen in der vollen Begründung (Details).">News: {t.ai_news_impact}</span>}
               </div>
               {t.ai_reasoning && <div className="tdc-ai-text" data-testid={`trade-ai-reasoning-${t.id}`}>{t.ai_reasoning}</div>}
+              <TradeAIDetails trade={t} onChanged={onChanged} />
             </div>
           )}
           {(t.events || []).length > 0 && (

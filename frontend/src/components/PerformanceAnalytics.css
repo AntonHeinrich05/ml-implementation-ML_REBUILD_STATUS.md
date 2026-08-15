@@ -595,3 +595,32 @@
 }
 .tdc-chart-btn:hover { background: rgba(240, 185, 11, 0.1); border-color: #f0b90b; }
 
+
+/* Details-Modal (KI-Erklärung) an der Trade-Karte */
+.tdx-btn-row { display: flex; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+.tdx-overlay {
+  position: fixed; inset: 0; z-index: 1200;
+  background: rgba(4, 8, 14, 0.72); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.tdx-modal {
+  width: 100%; max-width: 480px; max-height: 82vh; overflow-y: auto;
+  background: var(--panel, #0d1520); border: 1px solid rgba(240, 185, 11, 0.25);
+  border-radius: 8px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+.tdx-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  position: sticky; top: 0; background: inherit;
+}
+.tdx-close {
+  background: transparent; border: none; color: inherit; cursor: pointer;
+  opacity: 0.7; padding: 2px;
+}
+.tdx-close:hover { opacity: 1; }
+.tdx-body { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.tdx-section { border-left: 2px solid rgba(240, 185, 11, 0.3); padding-left: 8px; }
+.tdx-sub { font-size: 11px; opacity: 0.8; line-height: 1.5; margin-top: 3px; }
+.tdx-applied { color: var(--long, #0ecb81); opacity: 1; }
+

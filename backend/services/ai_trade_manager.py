@@ -747,6 +747,91 @@ class AITradeManager:
         finally:
             self.running_now = False
 
+    RETHINK_COOLDOWN_MIN = 15
+
+    async def review_single(self, trade_id: str) -> Dict:
+        """Einzel-Trade-Review auf Nutzer-Klick ('Trade überdenken', 15.06.).
+
+        Gleiche geprüfte Ausführungs-Schicht wie das normale Review
+        (apply_action mit allen Limits/Guards), aber nur EIN Trade und ein
+        kleiner fokussierter Prompt. Cooldown 15 min pro Trade."""
+        if self.running_now:
+            return {"status": "error", "detail": "Trade-Review läuft bereits – kurz warten"}
+        trade = await self.db.auto_trades.find_one({"id": trade_id, "status": "open"})
+        if not trade:
+            return {"status": "error", "detail": "Offener Trade nicht gefunden"}
+        trade.pop("_id", None)
+        last = trade.get("rethink_ts")
+        if last:
+            try:
+                dt = datetime.fromisoformat(str(last))
+                wait = self.RETHINK_COOLDOWN_MIN * 60 - (
+                    datetime.now(timezone.utc) - dt).total_seconds()
+                if wait > 0:
+                    return {"status": "cooldown",
+                            "detail": f"Schon vor kurzem überdacht – wieder möglich "
+                                      f"in {int(wait // 60) + 1} min"}
+            except Exception:
+                pass
+        self.running_now = True
+        try:
+            sym = trade.get("symbol")
+            price = float(await self.autotrader._current_mark(sym)
+                          or trade.get("entry") or 0)
+            market = ""
+            try:
+                from services.ai_market_observer import market_observer, snapshot_to_text
+                snap = market_observer.entry_snapshot(sym)
+                if snap and snap.get("features"):
+                    market = snapshot_to_text({"symbol": sym,
+                                               "features": snap["features"]})
+            except Exception:
+                pass
+            prompt = (
+                f"Zeitpunkt (UTC): {_now_iso()}\n"
+                "EINZEL-REVIEW auf Nutzer-Klick: Überdenke NUR diesen einen offenen "
+                "Trade kritisch neu. Ist die Einstiegs-These noch intakt? Sei ehrlich – "
+                "'hold' nur, wenn der Trade wirklich noch Sinn ergibt.\n\n"
+                f"=== DER TRADE ===\n{trades_text([trade], {sym: price})}\n\n"
+                + (f"=== MARKT JETZT ===\n{market}\n\n" if market else "")
+                + 'Antworte NUR mit validem JSON: {"actions": [{"trade_id": "' + trade_id + '", '
+                  '"action": "hold|close|partial_close|adjust_sl|adjust_tp|secure_profit", '
+                  '"value": Zahl|null, "pct": Zahl|null, "target": "tp1|tpf", '
+                  '"reason": "1-2 Sätze Deutsch"}], '
+                  '"note": "2-3 Sätze: These noch intakt? Empfehlung + Begründung"}')
+            text, provider, model = await self.engine.generate_for_role(
+                self.ROLE, prompt, TRADE_MANAGER_SYSTEM, temperature=0.25)
+            data = self.engine._parse_json(text)
+            note = str(data.get("note", ""))[:600]
+            applied, skipped = [], []
+            for act in (data.get("actions") or [])[:3]:
+                if not isinstance(act, dict):
+                    continue
+                action = str(act.get("action") or "hold").lower()
+                if action == "hold":
+                    continue
+                res = await self.apply_action(
+                    trade_id, action, value=act.get("value"), pct=act.get("pct"),
+                    target=str(act.get("target") or "tp1"),
+                    reason=("[Überdenken] " + str(act.get("reason") or ""))[:400],
+                    source="ki")
+                entry = {"action": action, "status": res.get("status"),
+                         "detail": res.get("detail"),
+                         "reason": str(act.get("reason") or "")[:200]}
+                (applied if res.get("status") == "ok" else skipped).append(entry)
+            await self.db.auto_trades.update_one(
+                {"id": trade_id},
+                {"$set": {"rethink_ts": _now_iso(), "rethink_note": note}})
+            logger.info(f"Trade-Überdenken {sym} ({provider}/{model}): "
+                        f"{len(applied)} Aktionen, {len(skipped)} verworfen")
+            return {"status": "ok", "note": note, "model": f"{provider}/{model}",
+                    "applied": applied, "skipped": skipped}
+        except Exception as e:
+            logger.error(f"Trade-Überdenken fehlgeschlagen: {e}")
+            return {"status": "error", "detail": str(e)[:300]}
+        finally:
+            self.running_now = False
+
     async def recent_actions(self, limit: int = 30) -> List[Dict]:
         rows = await self.db.ai_trade_actions.find().sort("ts", -1) \
             .limit(max(1, min(200, limit))).to_list(200)

@@ -1253,6 +1253,8 @@ class AutoTradeManager:
             "ai_reasoning": signal.get("ai_reasoning"),
             "ai_news_impact": signal.get("ai_news_impact"),
             "ai_confidence": signal.get("ai_confidence"),
+            "ai_size_reason": signal.get("ai_size_reason"),
+            "ai_levels_reason": signal.get("ai_levels_reason"),
             "ai_candidate_id": signal.get("ai_candidate_id"),
             "signal_id": signal.get("id"),
             "decision_id": signal.get("decision_id"),
