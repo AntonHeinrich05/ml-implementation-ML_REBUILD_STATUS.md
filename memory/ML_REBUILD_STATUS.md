@@ -104,7 +104,64 @@ User-Auftrag: alle 3 Vorschläge aus dem Fee-Wächter-Abschluss.
   in Prod NOCH NICHT ausgeführt (User wusste nicht wie — Anleitung siehe eigener Abschnitt).
 - % geschafft grob: 64%
 
+## RCA: Regime-Qualität beider Welten (2026-06-15, nur lesend analysiert) — VORARBEIT ZU 0.7
+Skript: /app/backend/scripts/analyze_regime_quality.py (read-only gegen PROD_MONGO_URL).
+Kontext: User will Regime-Brücke (0.7), wollte aber ZUERST wissen, ob das Regime
+überhaupt korrekt funktioniert. Befunde (Prod, 24.246 Snapshots / 1.432 Decisions 14d):
+- B1 VOL-DIMENSION DEGENERIERT: 99,97% aller Snapshots sind "ruhig" oder "normal",
+  "volatil" kommt praktisch nie vor (8 von 24.246). Die fixen Schwellen in
+  ai_market_observer.classify_regime (volatil >= 0,35% / ruhig <= 0,06% Stdev der
+  1m-Returns) sind für 1m-Daten global zu hoch: Median-Vol Forex 0,009% (→ 98%
+  "ruhig"), Krypto 0,038%, Rohstoffe 0,048%. Das Gate-Feature regime_vol ist damit
+  fast konstant → trägt keine Information.
+- B2 "BREAKOUT"-LABEL IRREFÜHREND: 28% aller Snapshots heißen "breakout_*" —
+  Definition ist nur range_pos<20 oder >80 der letzten 60 min (Preis am Rand der
+  Stunden-Range). Das ist meist Drift, kein Breakout. Zweithäufigstes Label ist
+  damit semantisch falsch; die KI liest es im Prompt wörtlich.
+- B3 ASSET-KLASSEN-BLIND: identische Schwellen für Krypto/Forex/Indizes/Rohstoffe
+  → Verteilungen nicht vergleichbar; ai_rewards.by_regime mischt Klassen.
+- B4 ZWEI WELTEN OHNE BRÜCKE (bekannt): regime_engine v2 (3/5/9-Modi, Hysterese,
+  per-Symbol-Modelle, ~1.600 Zeilen) läuft NUR im Optimizer/Strategie-/NNFX-Kontext
+  (dynamic_live, regime_lab); der komplette KI/ML-Pfad (Snapshots, Prompts, Rewards,
+  Gate-Features) nutzt die 12-Label-Heuristik aus B1–B3.
+- B5 ENTWARNUNG COVERAGE: entry_market_snapshot-Coverage an LONG/SHORT-Decisions
+  seit dem Deploy 100% (letzte 24h: 180/180; die 27% im 14d-Fenster sind Alt-Daten
+  von vor dem Deploy). Alle 28 KI-Trades haben Entry-Snapshots. Fix 0.2 wirkt.
+- B6 GATE-SHADOW DOMAIN-MISMATCH (NEUER BUG, wichtig): shadow_predict + shadow_report
+  filtern NICHT nach Symbol → das krypto-only trainierte Gate v1 prädiziert in Prod
+  munter für OIL/GOLD/SILVER/SPY/USDJPY (Out-of-Domain; Nicht-Krypto dominiert die
+  hohen Konfidenzen laut RCA 14.08.!). Die 5 Aktivierungskriterien würden auf
+  verfälschten Daten bewertet. Muss vor dem Shadow-Beweis gefixt werden.
+- B7 REWARDS-REGIME-STATISTIK aktuell wertlos: n=27, fast alles Verluste aus der
+  Micro-Management-Ära — kein belastbares Regime-Lernsignal. Wird mit Sammel-Trades
+  + den 15.06.-Fixes von selbst besser (kein Code nötig).
+- Nebenbefund (bestätigt den Fee-Wächter): 68% der geschlossenen KI-Verlust-Trades
+  waren fee-dominiert (Fees >= 50% des Verlusts), Ø Fee-Anteil 71%.
+
+### Was gemacht werden muss (Vorschlag, wartet auf User-Freigabe)
+- [0.7a, klein + dringend] Gate-Shadow auf die Trainings-Domain begrenzen:
+  shadow_predict nur für TOP_10_COINS (bzw. Symbol-Filter im Hook) + shadow_report
+  filtert auf Krypto; bestehende Out-of-Domain-gate_shadow-Einträge im Report
+  ausschließen. Kleiner, isoliert testbarer Fix — behebt B6.
+- [0.7b, Kern] classify_regime kalibrieren (Welt A bleibt, wird ehrlich):
+  Vol-Label über rollierende Perzentile PRO SYMBOL (z.B. P25/P75 der letzten
+  N Snapshots aus der DB oder dem Kerzen-Puffer) statt globaler Fix-Schwellen;
+  "breakout" nur mit Bestätigung (range_pos-Extrem UND |change_60m_pct|- oder
+  volume_ratio-Schwelle), sonst neues Label "drift". Features bekommen regime_v=2
+  (Versions-Feld), damit ML alte/neue Labels trennen kann; encode_regime im Gate
+  versteht beide. Rückwärtskompatibel: Label bleibt String im selben Feld.
+- [0.7c, eigentliche Brücke, NACH 0.7b evaluieren] regime_engine-Klassifikation
+  (mode=5, reactive auf 15m-Aggregaten aus dem candle_cache) zusätzlich als
+  features.regime_v2 an Snapshot/Entry-Snapshot; Gate bekommt beide Encodings und
+  das Training zeigt, was trägt. VORBEHALT: CPU/RAM-Budget auf Render (512 MB)
+  und Mehrwert erst messbar, wenn 0.7b-Daten da sind — bewusst als eigener,
+  optionaler Schritt (Kosten-Nutzen prüfen, nicht blind bauen).
+- Hinweis Label-Bruch: Nach 0.7b mischen sich alte und neue Regime-Labels in den
+  Trainingsdaten — Gate-Retrain läuft ohnehin laufend; regime_v-Feld macht den
+  Bruch für das Modell sichtbar. Kein Migrations-Bedarf an Alt-Daten.
+
 ## RCA: Render-OOM alle ~30 min (15.06., nur lesend analysiert) — GEFIXT
+
 - Symptom: "Instance failed: Ran out of memory (used over 512MB)" alle ~30 Minuten.
 - URSACHE: Prod-Settings ai_ml_settings = {auto_train:true, min_new_results:10, n_trials:100,
   lookback_days:365}. Die Phase-4-Sammel-Trades erzeugen laufend neue Labels → das ALTE
@@ -561,6 +618,11 @@ Entscheidungen ALLE drei gleichzeitig gelten:
   gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
 
 ## Offene Entscheidungen des Users
+- OFFEN (blockiert 0.7): Freigabe für Regime-Arbeiten in dieser Reihenfolge?
+  (a) 0.7a Gate-Shadow-Domain-Fix (krypto-only, dringend — B6),
+  (b) 0.7b Regime-Kalibrierung (Perzentil-Vol + ehrliches Breakout-Label),
+  (c) 0.7c echte regime_engine-Brücke erst NACH 0.7b-Evaluierung.
+  Details im Abschnitt "RCA: Regime-Qualität beider Welten".
 - ERLEDIGT 15.06.: Fee-Wächter (Option 1) + Fee-Feedback-Paket (Lern-Feedback,
   Fees-vs-Risiko-Anzeige, Blockier-Statistik) umgesetzt.
 - ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
