@@ -144,6 +144,22 @@ const TradeDetailCard = ({ t, stratName, getCoinName, onChanged }) => {
             <div className="tdc-meta-item"><span>PnL % Positionsgröße</span><b className={`mono ${(c.pnl_pct || 0) >= 0 ? 'text-long' : 'text-short'}`} data-testid={`trade-meta-pnl-pct-${t.id}`}>{c.pnl_pct != null ? fmtPct(c.pnl_pct) : '—'}</b></div>
             <div className="tdc-meta-item"><span>PnL % Kapital</span><b className={`mono ${(c.pnl_pct_capital || 0) >= 0 ? 'text-long' : 'text-short'}`}>{c.pnl_pct_capital != null ? fmtPct(c.pnl_pct_capital) : '—'}</b></div>
             <div className="tdc-meta-item"><span>Risk</span><b className="mono">{c.risk_usd ? `${c.risk_usd} $` : '—'}</b></div>
+            {(() => {
+              const risk = (t.qty && t.entry && (t.initial_sl || t.sl))
+                ? Math.abs(t.entry - (t.initial_sl || t.sl)) * t.qty : 0;
+              const fees = closed ? (t.fees_paid || 0) : (t.fees_paid || 0) * 2;
+              if (!risk || !fees) return null;
+              const ratio = fees / risk * 100;
+              const color = ratio >= 50 ? 'var(--short, #f6465d)' : ratio >= 25 ? '#f0b90b' : 'var(--long, #0ecb81)';
+              return (
+                <div className="tdc-meta-item" title={`Roundtrip-Gebühren${closed ? '' : ' (geschätzt: 2× Entry-Fee)'} im Verhältnis zum geplanten Risiko (Entry→initialer SL). Über 50% heißt: Fees fressen den Großteil des geplanten Risikos – der Stop war zu eng oder das Notional zu groß.`}>
+                  <span>Fees vs. Risiko</span>
+                  <b className="mono" style={{ color }} data-testid={`trade-fees-vs-risk-${t.id}`}>
+                    ≈{ratio.toFixed(0)}% ({fees.toFixed(2)} $)
+                  </b>
+                </div>
+              );
+            })()}
             <div className="tdc-meta-item"><span>Hebel</span><b className="mono">{t.leverage ? `${t.leverage}x` : '—'}</b></div>
             <div className="tdc-meta-item"><span>Kapital</span><b className="mono">{t.max_capital ? `${t.max_capital} $` : '—'}</b></div>
             <div className="tdc-meta-item"><span>Menge</span><b className="mono">{t.qty ?? '—'}</b></div>

@@ -27,6 +27,22 @@ async def ai_playbook_status():
     return await ai_playbook.status(ai_engine.db)
 
 
+@router.get("/api/ai/fee-guard/stats")
+async def ai_fee_guard_stats(days: int = 7):
+    """Blockier-Statistik des Fee-Wächters (Anzahl + geschätzte vermiedene Fees)."""
+    from datetime import datetime, timezone, timedelta
+    days = max(1, min(90, int(days)))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await ai_engine.db.fee_guard_blocks.find(
+        {"ts": {"$gte": cutoff}}, {"_id": 0}).sort("ts", -1).to_list(1000)
+    return {"days": days,
+            "blocked_total": len(rows),
+            "blocked_collection": sum(1 for r in rows if r.get("collection")),
+            "est_fees_saved_usdt": round(sum(float(r.get("est_fees_usdt") or 0)
+                                             for r in rows), 2),
+            "recent": rows[:10]}
+
+
 @router.post("/api/ai/config")
 async def ai_config(updates: Dict, _: bool = Depends(require_admin)):
     cfg = await ai_engine.update_config(updates)

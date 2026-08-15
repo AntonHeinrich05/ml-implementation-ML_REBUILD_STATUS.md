@@ -104,6 +104,7 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
   // Aktueller Status als Ref, damit loadProposals (Intervall) den Autonomie-Modus kennt
   const statusRef = useRef(null);
   const [insights, setInsights] = useState(null);
+  const [feeGuardStats, setFeeGuardStats] = useState(null);
   const [showLearn, setShowLearn] = useState(false);
   const [learning, setLearning] = useState(false);
   // KI-Team (Rollen-Konfiguration)
@@ -257,6 +258,10 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
     try {
       const data = await fetch(`${API_URL}/api/ai/insights`).then(r => r.json());
       setInsights(data && typeof data === 'object' ? data : null);
+    } catch (e) { /* silent */ }
+    try {
+      const fg = await fetch(`${API_URL}/api/ai/fee-guard/stats?days=7`).then(r => r.json());
+      setFeeGuardStats(fg && typeof fg === 'object' ? fg : null);
     } catch (e) { /* silent */ }
   }, []);
 
@@ -1265,6 +1270,14 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
               <select value={cfg.fee_guard_mult ?? 4} onChange={e => updateConfig({ fee_guard_mult: Number(e.target.value) })} data-testid="ai-fee-guard-mult-select">
                 {[2, 3, 4, 5, 6, 8, 10].map(v => <option key={v} value={v}>{v}×</option>)}
               </select>
+            </label>
+            <label title="Blockier-Statistik: Wie oft der Fee-Wächter in den letzten 7 Tagen einen KI-Trade geblockt hat und welche Roundtrip-Gebühren (Kapital × Hebel × 2 × Fee) diese Trades mindestens gekostet hätten.">
+              <span>Geblockt (7 Tage)</span>
+              <span className="mono" data-testid="ai-fee-guard-stats">
+                {feeGuardStats
+                  ? `${feeGuardStats.blocked_total}×${feeGuardStats.blocked_collection ? ` (davon ${feeGuardStats.blocked_collection} Sammel)` : ''} · ~${(feeGuardStats.est_fees_saved_usdt ?? 0).toFixed(2)} $ Fees vermieden`
+                  : '—'}
+              </span>
             </label>
             <label title="Datensammel-Modus (Phase 4): Entscheidungen unter der Live-Schwelle (aber über der Sammel-Schwelle) werden als PAPER-Trades ausgeführt und mit data_collection=true markiert – nie live, kein Kapital, kein Telegram. Liefert dem ML-Training deutlich mehr gelabelte Trades.">
               <span>Datensammlung (Paper)</span>

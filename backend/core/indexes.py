@@ -29,6 +29,7 @@ INDEX_SPECS = [
     ("analytics_daily", [("date", -1)], "analytics_daily_date"),
     ("trade_stats", [("date", -1)], "trade_stats_date"),
     ("audit_log", [("ts", -1)], "audit_ts"),
+    ("fee_guard_blocks", [("ts", -1)], "fee_guard_ts"),
 ]
 
 

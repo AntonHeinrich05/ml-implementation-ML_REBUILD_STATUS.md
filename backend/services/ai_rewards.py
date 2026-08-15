@@ -73,9 +73,19 @@ def compute_reward(trade: Dict, decision: Optional[Dict] = None) -> Dict:
     except (TypeError, ValueError):
         pass
 
+    # Fee-Feedback (bewusst KEIN eigener Malus – reine Transparenz, damit die
+    # KI selbst lernt, weitere Stops zu wählen): Wie viel % des Verlusts waren
+    # reine Gebühren? realized_pnl ist inkl. Fees -> Anteil = fees / |pnl|.
+    fees = float(trade.get("fees_paid") or 0)
+    fee_share = None
+    if result == "loss" and pnl < 0 and fees > 0:
+        fee_share = round(min(100.0, fees / abs(pnl) * 100), 1)
+
     return {"score": round(sum(c["value"] for c in comps), 3),
             "components": comps,
             "pnl_pct": round(pnl_pct, 3),
+            "fees": round(fees, 6),
+            "fee_share_pct": fee_share,
             "duration_min": round(dur_min, 1) if dur_min is not None else None}
 
 
@@ -211,6 +221,7 @@ async def history(db, days: int = 30) -> List[Dict]:
         out.append({"ts": r.get("ts"), "score": r.get("score"), "cum": cum,
                     "symbol": r.get("symbol"), "side": r.get("side"),
                     "mode": r.get("mode"), "pnl": r.get("pnl"),
+                    "fees": r.get("fees"), "fee_share_pct": r.get("fee_share_pct"),
                     "regime": r.get("regime"), "result": r.get("result")})
     return out
 
@@ -303,4 +314,17 @@ async def context_text(db, days: int = 14) -> str:
     penalties = _top_penalties(rows)
     if penalties:
         lines.append("Häufigste Malus-Gründe: " + " | ".join(penalties))
+    # Fee-Feedback: zeigt der KI explizit, welcher Anteil ihrer Verluste reine
+    # Gebühren waren – sie soll daraus SELBST lernen (keine Stil-Vorgabe).
+    shares = [float(r["fee_share_pct"]) for r in rows
+              if r.get("result") == "loss" and r.get("fee_share_pct") is not None]
+    if shares:
+        avg_share = sum(shares) / len(shares)
+        fee_dom = sum(1 for s in shares if s >= 50)
+        lines.append(
+            f"GEBÜHREN-ANTEIL an Verlusten: Ø {avg_share:.0f}% des Verlusts waren reine "
+            f"Roundtrip-Fees; bei {fee_dom} von {len(shares)} Verlusten machten Fees >=50% aus. "
+            "Ein hoher Anteil heißt: Der Trade verlor an die Gebühren (zu enger Stop und/oder "
+            "zu großes Notional), nicht an den Markt – wähle dann von dir aus weitere "
+            "SL-Distanzen oder kleinere Positionen.")
     return "\n".join(lines)

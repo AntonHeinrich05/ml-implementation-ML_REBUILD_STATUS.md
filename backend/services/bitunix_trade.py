@@ -32,7 +32,7 @@ import logging
 import aiohttp
 import uuid
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_HALF_UP
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional
 from core import instruments as _instruments
 from services.technical_indicators import TechnicalIndicators
@@ -937,6 +937,25 @@ class AutoTradeManager:
             if not fg_ok:
                 logger.info(f"AutoTrade blockiert {symbol} {side}: {fg_reason}")
                 signal["_reject_reason"] = fg_reason
+                # Blockier-Statistik: jeden Block mit geschätzten Roundtrip-Fees
+                # protokollieren (Notional = Kapital × Hebel). 60-Tage-Retention.
+                try:
+                    lev_est = effective_leverage(cfg, entry, sl) \
+                        if cfg.get("auto_leverage_enabled") else float(cfg.get("leverage") or 1)
+                    fee_pct = float(cfg.get("fee_percent", 0.06) or 0.06)
+                    est_fees = round(float(cfg.get("max_capital") or 0) * lev_est
+                                     * 2 * fee_pct / 100, 4)
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    await self.db.fee_guard_blocks.insert_one({
+                        "id": str(uuid.uuid4()), "ts": now_iso,
+                        "symbol": symbol, "side": side, "collection": collection,
+                        "sl_dist_pct": round(abs(entry - sl) / entry * 100, 4),
+                        "est_fees_usdt": est_fees, "reason": fg_reason})
+                    await self.db.fee_guard_blocks.delete_many(
+                        {"ts": {"$lt": (datetime.now(timezone.utc)
+                                        - timedelta(days=60)).isoformat()}})
+                except Exception:
+                    pass
                 if not collection:
                     try:
                         await self.db.ai_chat.insert_one({

@@ -1,5 +1,98 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-06-15, 7. Handover)
+- Aktive Phase: Fee-Wächter (iteration_23: 100%) + Fee-Feedback-Paket (Lern-Feedback,
+  Fees-vs-Risiko-Anzeige, Blockier-Statistik; iteration_24: Backend 100% + Frontend 100%)
+  — beides UMGESETZT + getestet. Wartet auf User-Review + Render-Deploy.
+- 7. Handover (2026-06-15): Repo Branch 0.69 nach /app geklont, .env selektiv übernommen
+  (LLM-Keys, ADMIN, PROD_MONGO_URL/PROD_DB_NAME nur lesend; Bitunix/Telegram/Supabase
+  bewusst NICHT), App lauffähig verifiziert (Backend healthy, Admin-Login ok,
+  Prod-Lesezugriff ok: auto_trades=121, ai_rewards=25, ml_gate_models=2 → Auto-Retrain
+  hat in Prod bereits v2 trainiert, Sammel-Trades laufen). WICHTIG: Der vorherige Agent
+  war mitten in der Fee-Wächter-Umsetzung abgestorben (Credits) und hatte NICHTS
+  gepusht — Branch 0.69 enthielt keinerlei Fee-Wächter-Code, daher sauber neu gebaut.
+  Migration 0.5 + Reward-Backfill in Prod weiterhin NICHT ausgeführt (Anleitung unten).
+- % geschafft grob: 68%
+
+## Fee-Wächter UMGESETZT (2026-06-15) — Physik-Grenze gegen Fee-Verlierer
+User-Entscheidung: nur Option 1 (Fee-Wächter); Option 2 wurde direkt danach beauftragt.
+- Prinzip: Ein KI-Trader-Trade wird nur eröffnet, wenn seine SL-Distanz mind.
+  fee_guard_mult × Roundtrip-Fees (2 × fee_percent des Coins, Standard 0,06%/Seite)
+  beträgt. Default 4× → 0,48% Mindest-SL-Distanz. Die KI darf weiter scalpen, so viel
+  sie will — nur mathematisch garantierte Fee-Verlierer werden geblockt.
+- Neue Engine-Config-Keys (services/ai_engine.py, NICHT in der KI-Whitelist — die KI
+  kann den Wächter nie selbst lockern): `fee_guard_enabled`=True, `fee_guard_mult`=4.0
+  (update_config klemmt 0–30; mult 0 = aus).
+- Enforcement an EINEM Punkt: services/bitunix_trade.py — Modul-Funktionen
+  `fee_guard_min_sl_pct()` + `fee_guard_check()` (~Z.44) und Block in `on_signal`
+  direkt NACH der finalen SL-Bestimmung (nach dem use_ai_levels-Block).
+  Begründung: Erst dort steht der echte SL fest (Coin-Config-_levels ODER
+  use_ai_levels) → deckt ALLE KI-Pfade ab (Live-Signale, Sammel-Trades,
+  KI-Panel-/Custom-Trades). Andere Strategien sind bewusst NICHT betroffen
+  (Guard nur bei strategy_id=ai_trader).
+- Geblockte Trades: signal._reject_reason mit Zahlen; Governance-Eintrag im KI-Feed
+  NUR für Nicht-Sammel-Trades (Phase-4-Konvention: kein Feed-Spam durch Sammel-
+  Signale, Grund steht trotzdem in _reject_reason + Log).
+- Prompt-Ergänzung (gleiche Logik wie SL-Ratchet-Regel): frame_lines im Trade-Rahmen
+  (ai_engine, FEE-WÄCHTER-Zeile) nennen der KI die Mindest-SL-Distanz, damit sie
+  nicht wiederholt Geblocktes vorschlägt. Dynamisch aus fee_guard_mult berechnet.
+- UI: KI-Panel → Setup, nach "KI-Limit Cooldown": "Fee-Wächter" an/aus
+  (testid ai-fee-guard-enabled-select) + "Fee-Faktor (× Fees)" 2–10×
+  (testid ai-fee-guard-mult-select), mit erklärenden Tooltips.
+- Tests: /app/tests/test_fee_guard.py (6 PASS). Regressionen: Phase-4 7/7 (Fixtures
+  schalten den Wächter dort explizit aus — ATR-SLs der Test-Kerzen liegen unter
+  0,48%, bewusst NICHT das Verhalten aufgeweicht), RAM/Manager-Guards 9/9,
+  Phase-5+6 11/11, swing/review_e2e/custom_ai 48 passed (8 Errors pre-existing,
+  via git stash verifiziert), ai_trader/governance 28 passed (1 Fail
+  umgebungsbedingt: frische Dev-DB ohne Analysis-Chat-Historie).
+  Testing-Agent iteration_23: 100% Backend + Frontend.
+
+## Fee-Feedback-Paket UMGESETZT (2026-06-15) — Lern-Feedback + Anzeige + Blockier-Statistik
+User-Auftrag: alle 3 Vorschläge aus dem Fee-Wächter-Abschluss.
+### 1. Fee-Lern-Feedback (services/ai_rewards.py) — KEIN neuer Malus, reine Transparenz
+- compute_reward liefert zusätzlich `fees` (fees_paid) und `fee_share_pct` (nur bei
+  Verlusten: fees / |realized_pnl| × 100, gekappt bei 100) — landet in jedem
+  ai_rewards-Doc; history() reicht beide Felder durch.
+- context_text (Reward-Block in JEDEM Lernlauf) enthält neuen Abschnitt "GEBÜHREN-
+  ANTEIL an Verlusten": Ø-Anteil + "bei N von M Verlusten machten Fees >=50% aus" +
+  Erklärung, dass die KI dann VON SICH AUS weitere SL-Distanzen oder kleinere
+  Positionen wählen soll. Bewusst keine Vorschrift (User-Wunsch: wenig Vorgaben).
+  Alte Rewards ohne fee_share_pct werden sauber ignoriert.
+### 2. Fees-vs-Risiko-Anzeige (frontend/src/components/PerformanceAnalytics.js)
+- Neue Meta-Zeile "Fees vs. Risiko" in der aufgeklappten Trade-Karte (nach "Risk",
+  testid trade-fees-vs-risk-{id}): Roundtrip-Fees (geschlossen = fees_paid, offen =
+  2× Entry-Fee als Schätzung) / geplantes Risiko (|entry − initial_sl| × qty) in %.
+  Farbe: grün <25%, gelb 25–50%, rot ≥50%. Tooltip erklärt die Bedeutung. Rein
+  clientseitig aus vorhandenen Trade-Feldern — kein Backend, keine Migration.
+### 3. Blockier-Statistik (Fee-Wächter)
+- bitunix_trade.on_signal protokolliert jeden Fee-Wächter-Block in neuer Collection
+  `fee_guard_blocks` (id, ts, symbol, side, collection-Flag, sl_dist_pct,
+  est_fees_usdt = Kapital × Hebel × 2 × fee_percent, reason); 60-Tage-Retention
+  (Prune bei Insert), Index fee_guard_ts (core/indexes.py).
+- Neuer Endpoint GET /api/ai/fee-guard/stats?days=7 (öffentlich wie /api/ai/status,
+  days geklemmt 1–90): blocked_total, blocked_collection, est_fees_saved_usdt, recent[10].
+- UI: KI-Setup, direkt unter dem Fee-Faktor: Zeile "Geblockt (7 Tage)" (testid
+  ai-fee-guard-stats), z.B. "3× (davon 2 Sammel) · ~1.24 $ Fees vermieden".
+### Tests
+- /app/tests/test_fee_feedback.py (4 PASS: fee_share_pct inkl. 100%-Kappung + None
+  bei Win, GEBÜHREN-ANTEIL im Lern-Prompt + history-Felder, fee_guard_blocks-Doc
+  über die echte on_signal-Pipeline, Stats-Aggregation). Regressionen: fee_guard 6/6,
+  Phase-4 7/7, ai_learning 22/22, rewards_backfill 4/4. Testing-Agent iteration_24:
+  Backend 100% + Frontend 100% (Setup-Anzeige live verifiziert; Trade-Karten-Zeile
+  per Code-Review + fehlerfreiem Rendern — frische Dev-DB hat keine Trades,
+  sichtbar wird sie in Prod an jedem Trade mit qty/entry/sl/fees).
+
+## 🧪 So testest du es selbst (Fee-Wächter + Fee-Feedback, Dev-Preview; Prod nach Deploy)
+1. KI Trader → Parameter → Setup: "Fee-Wächter" (an) + "Fee-Faktor (× Fees)" (4×),
+   Reload-fest; darunter "Geblockt (7 Tage)" — in Dev "0× · ~0.00 $", in Prod zählt
+   sie hoch, sobald der Wächter blockt. API: GET /api/ai/fee-guard/stats?days=7.
+2. Analytics → Trades → Trade-Karte aufklappen: neue Zeile "Fees vs. Risiko" mit
+   ≈X% (Y $), rot wenn Fees ≥50% des geplanten Risikos (in Dev erst sichtbar, wenn
+   Trades existieren; in Prod sofort an jeder Karte).
+3. Lern-Feedback: ai_rewards-Docs tragen fees + fee_share_pct; der Lern-Prompt
+   enthält nach Verlust-Trades den Block "GEBÜHREN-ANTEIL an Verlusten".
+4. Konsole/Dev: `python tests/test_fee_guard.py` → 6/6, `python tests/test_fee_feedback.py` → 4/4.
+
 ## Aktueller Stand (Datum: 2026-06-15, 6. Handover)
 - Aktive Phase: OOM-Fix + Trade-Manager-Guards (nach User-Deploy von Phase 4+5+6) — UMGESETZT,
   Unit-Tests 9/9 grün, wartet auf Testing-Agent-Verifikation + User-Review + Render-Deploy.
@@ -468,10 +561,8 @@ Entscheidungen ALLE drei gleichzeitig gelten:
   gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
 
 ## Offene Entscheidungen des Users
-- ERLEDIGT 15.06.: Fee-Wächter (nur Option 1) freigegeben und umgesetzt.
-- Offen: Option 2 aus dem Fee-Vorschlag (Fees explizit ins Lern-Feedback/Rewards der
-  KI, damit sie selbst weitere Stops lernt) — vertagt, wartet auf User-Wunsch.
-- Optional offen: "Fees vs. Risiko"-Anzeige an der Trade-Karte (reine Anzeige).
+- ERLEDIGT 15.06.: Fee-Wächter (Option 1) + Fee-Feedback-Paket (Lern-Feedback,
+  Fees-vs-Risiko-Anzeige, Blockier-Statistik) umgesetzt.
 - ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
 - ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
 - ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)
@@ -498,80 +589,18 @@ Entscheidungen ALLE drei gleichzeitig gelten:
 
 ## Handover-Notiz
 Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war der Fee-Wächter (15.06., Abschnitt oben: services/bitunix_trade.py
-fee_guard_check in on_signal + Engine-Keys fee_guard_enabled/fee_guard_mult + UI im
-KI-Setup), getestet iteration_23 100%. Davor OOM-Fix + Trade-Manager-Guards
+Der letzte Schritt war das Fee-Feedback-Paket (15.06., Abschnitt oben: Fee-Anteil in
+Rewards/Lern-Prompt, Fees-vs-Risiko an der Trade-Karte, Blockier-Statistik mit
+fee_guard_blocks + /api/ai/fee-guard/stats), getestet iteration_24 100%. Davor am selben
+Tag der Fee-Wächter (iteration_23 100%), davor OOM-Fix + Trade-Manager-Guards
 (iteration_22 100%). Der nächste geplante Schritt ist offen (User entscheidet):
-Option 2 Fee-Lern-Feedback, Regime-Brücke (=0.7, P1) oder Shadow-Beweis abwarten.
-Der User muss außerdem noch Render deployen (aktiviert Fee-Wächter + Phase 4+5+6-Fixes
-in Prod) und danach die Prod-Migration 0.5 + Reward-Backfill ausführen (Anleitung oben).
-Es gibt keine offenen ungetesteten Änderungen.
-PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
-"🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
-(2) was bei Erfolg zu sehen ist, (3) Hinweis, falls nur in Dev und noch nicht auf Render sichtbar.
-Wichtig: Diese Umgebung läuft auf FRISCHER lokaler MongoDB; PROD_MONGO_URL/PROD_DB_NAME in
-/app/backend/.env sind der NUR-LESEND-Zugang zur echten Render-DB (für Analysen/Migrationstests).
-LLM-Keys sind aktiv (alle 5 Provider), KI Trader in Dev bewusst noch enabled=False.
-Bitunix-/Telegram-/Supabase-Keys bewusst NICHT gesetzt (siehe Umgebung & echte Daten).
-mischer Uplift: Ø-R pro Trade der durchgelassenen Menge ≥ +20% vs. ungefiltert (inkl. Fees)
-3. Brier-Score besser als Baseline (konstante Win-Rate) — Kalibrierung allein reicht nicht
-
-## Noch nicht getestet (Testing-Backlog)
-- (leer)
-
-## Entscheidungen des Users (beantwortet 2026-08-13, 2. Session)
-- Phase-0-Fixes (0.1–0.3) sind bereits auf Render deployt ✓
-- KEINE Render Persistent Disk vorhanden → 0.6 braucht Alternativlösung (siehe "Als Nächstes")
-- Mongo = Gratis-Tier (512 MB) → 200-Tage-Snapshot-Retention aus 0.1 bleibt (≈140–160 MB + Notbremse)
-- Eskalations-Design: GATE VOR SIZER ✓
-- ML-Modell v1: KRYPTO-ONLY ✓
-
-## RCA-Notiz ai_rewards (aktualisiert 14.08.)
-- User hat bestätigt: Er hat am 13.08. NICHT "Belohnungsdaten löschen" geklickt.
-- Ursache damit UNBESTÄTIGT (evtl. Kumpel mit Admin-Zugang oder Deploy-Nebeneffekt).
-  Der Fix (backfill_missing + include_cleared) ist davon unabhängig und deckt beide Fälle ab.
-- Empfehlung (Backlog): Lösch-Button künftig mit Bestätigungsdialog + Audit-Log (wer/wann),
-  gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
-
-## Offene Entscheidungen des Users
-- ERLEDIGT 15.06.: Fee-Wächter (nur Option 1) freigegeben und umgesetzt.
-- Offen: Option 2 aus dem Fee-Vorschlag (Fees explizit ins Lern-Feedback/Rewards der
-  KI, damit sie selbst weitere Stops lernt) — vertagt, wartet auf User-Wunsch.
-- Optional offen: "Fees vs. Risiko"-Anzeige an der Trade-Karte (reine Anzeige).
-- ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
-- ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
-- ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)
-- Offen: Render-Deploy durch User (aktiviert Phase 4 + 5 + 6 in Prod; danach Prod-Migration
-  0.5 + Reward-Backfill ausführen, Reihenfolge siehe eigener Abschnitt). User wurde
-  informiert: Deploy kann JETZT erfolgen.
-- Offen: Phase-7-Richtung (Regime-Brücke =0.7 vs. Shadow-Beweis abwarten)
-- Später: Gate-Aktivierung (nach Shadow-Beweis, 3 Kriterien über 4 Wochen)
-
-## Bekannte Baustellen / Tech-Debt
-- Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
-  sauber lösbar im ML-Dataset-Builder (candle_cache-basiertes Nach-Labeling)
-- 3 Ergebnis-Wahrheiten — ERLEDIGT durch 0.5 (2026-08-13); Prod-Daten-Migration steht noch aus
-- Swing-Signale bleiben unlabeled — ERLEDIGT durch 0.3 (2026-08-13)
-- ML-Labor (`services/ai_ml_lab.py`): geshuffelte CV etc. — Neubau ERLEDIGT durch Gate v1
-  (services/ml_gate.py, 14.06.); altes ml_lab läuft bewusst unverändert parallel (UI/
-  Rückwärtskompatibilität). P2: nach bewährtem Gate-Betrieb altes ml_lab ablösen/ausbauen.
-- Zwei Regime-Welten ohne Brücke (Observer classify_regime vs. regime_engine v2) — P1 (=0.7)
-- Regime an Rewards zum Close- statt Entry-Zeitpunkt — ERLEDIGT mit ai_rewards-Fix
-  (2026-08-13): _regime_for bevorzugt jetzt entry_market_snapshot
-- ai_decisions ohne Index — ERLEDIGT 14.06. (decisions_ts + decisions_outcome_ts in
-  core/indexes.py, mit Phase 5 mitgenommen)
-- ai_engine.py 3171-Zeilen-Gott-Objekt — P2, nur bei Gelegenheit entflechten, kein Selbstzweck
-
-## Handover-Notiz
-Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
-Der letzte Schritt war Phase 6 = Gate-Dashboard (KI-Labor-Tab "Gate v1",
-GateShadowPanel.js) + Auto-Retrain-Scheduler (MLGate.tick), getestet iteration_21 100%.
-Davor Phase 5 = Gate v1 Shadow-Modus (services/ml_gate.py + routers/ml_gate.py + Shadow-Hook
-in ai_engine ~Z.1843), getestet iteration_20 100%. Modelle v1–v3 in ml_gate_models der Dev-DB.
-Der nächste geplante Schritt ist offen (User entscheidet): Regime-Brücke (=0.7, P1) oder
-Shadow-Beweis abwarten. Der User muss außerdem noch Render deployen (aktiviert Phase 4+5+6
-in Prod) und danach die Prod-Migration 0.5 + Reward-Backfill ausführen.
-Es gibt keine offenen ungetesteten Änderungen.
+Regime-Brücke (=0.7, P1) oder Shadow-Beweis abwarten.
+Der User muss außerdem noch Render deployen (aktiviert Fee-Wächter + Fee-Feedback +
+Phase 4+5+6-Fixes in Prod) und danach die Prod-Migration 0.5 + Reward-Backfill
+ausführen (Anleitung oben). Es gibt keine offenen ungetesteten Änderungen.
+HINWEIS an den nächsten Agenten: NIE mehrere search_replace-Edits auf DIESELBE Datei
+in einem Parallel-Batch ausführen — das hat diese Status-Datei am 15.06. einmal
+korrumpiert (aus Git-Basis fb7cdcb rekonstruiert).
 PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
 "🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
 (2) was bei Erfolg zu sehen ist, (3) Hinweis, falls nur in Dev und noch nicht auf Render sichtbar.

@@ -123,9 +123,21 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - Tests: tests/test_fee_guard.py 6/6; Regressionen Phase-4 7/7, Guards 9/9, Gate 11/11;
   Testing-Agent iteration_23: Backend 100% + Frontend 100%.
 
+## ML-Umbau Fortsetzung (15.06., Fee-Feedback-Paket)
+- **Fee-Lern-Feedback** (ai_rewards.py, kein neuer Malus): Reward-Docs tragen fees +
+  fee_share_pct (Anteil der Gebühren am Verlust, gekappt 100%); Lern-Prompt-Block
+  "GEBÜHREN-ANTEIL an Verlusten" → KI lernt selbst, weitere Stops zu wählen.
+- **Fees-vs-Risiko-Anzeige** (PerformanceAnalytics.js): Meta-Zeile an jeder Trade-Karte
+  (trade-fees-vs-risk-{id}), Roundtrip-Fees / geplantes Risiko, farbkodiert (rot ≥50%).
+- **Blockier-Statistik**: fee_guard_blocks-Collection (60d-Retention, Index fee_guard_ts),
+  GET /api/ai/fee-guard/stats?days=7, Anzeige "Geblockt (7 Tage)" im KI-Setup
+  (ai-fee-guard-stats).
+- Tests: tests/test_fee_feedback.py 4/4; Regressionen grün; Testing-Agent iteration_24:
+  Backend 100% + Frontend 100%.
+
 ## Backlog / Nächste Aufgaben
-- P0: User: Render-Deploy (aktiviert Fee-Wächter + Phase 4+5+6 in Prod), danach Migration 0.5 + Reward-Backfill
-- P1: Phase 7 (User entscheidet): Fee-Lern-Feedback (Option 2), Regime-Brücke (=0.7) oder Shadow-Beweis abwarten
+- P0: User: Render-Deploy (aktiviert Fee-Wächter + Fee-Feedback + Phase 4+5+6 in Prod), danach Migration 0.5 + Reward-Backfill
+- P1: Phase 7 (User entscheidet): Regime-Brücke (=0.7) oder Shadow-Beweis abwarten
 - P1: Prod-Befehle nach Deploy (Migration 0.5 Dry-Run → --apply → Reward-Backfill)
 - P1: Backfill-Fortschritt als Statusleiste im Dashboard
 - P1: Live-Verifikation der Bitunix-uPnL-Anzeige mit echtem API-Key (nur auf Render möglich)
