@@ -117,6 +117,13 @@ DEFAULT_AI_CONFIG = {
     "collection_cooldown_min": 30,
     "collection_max_same_direction": 5,
     "collection_max_per_coin": 2,
+    # ---- Fee-Wächter: Physik-Grenze statt Stil-Vorgabe. Ein KI-Trade wird
+    # nur eröffnet, wenn seine SL-Distanz mind. fee_guard_mult × Roundtrip-
+    # Fees (2 × fee_percent des Coins, Standard 0,12%) beträgt. Blockt nur
+    # mathematisch garantierte Fee-Verlierer – Scalpen bleibt sonst frei.
+    # Gilt für alle KI-Trades inkl. Sammel-Trades; NICHT in der KI-Whitelist.
+    "fee_guard_enabled": True,
+    "fee_guard_mult": 4.0,
     # Max. gleichzeitig offene KI-Trader-Trades pro Coin (1–5). Default 1 =
     # bisheriges Verhalten (strikt ein Trade pro Coin). Nur der KI-Trader nutzt
     # dieses Limit; alle anderen Strategien bleiben bei strikt 1 Trade pro Coin.
@@ -562,6 +569,13 @@ class AIEngine:
             self.config["tune_conf_min"] = self.config["tune_conf_max"]
         if "tune_cooldown_max" in updates:
             self.config["tune_cooldown_max"] = max(0, min(720, int(updates["tune_cooldown_max"])))
+        if "fee_guard_enabled" in updates:
+            self.config["fee_guard_enabled"] = bool(updates["fee_guard_enabled"])
+        if "fee_guard_mult" in updates:
+            try:
+                self.config["fee_guard_mult"] = max(0.0, min(30.0, float(updates["fee_guard_mult"])))
+            except (TypeError, ValueError):
+                pass
         if "collection_enabled" in updates:
             self.config["collection_enabled"] = bool(updates["collection_enabled"])
         if "collection_min_confidence" in updates:
@@ -1742,6 +1756,16 @@ class AIEngine:
                 frame_lines.append(
                     f"HEBEL: fest {int(self.config.get('lev_fixed', 10) or 10)}x "
                     f"(vom Trader vorgegeben – nicht wählbar).")
+            # Fee-Wächter in den Prompt: sonst schlägt die KI weiter Stops vor,
+            # die technisch geblockt werden (gleiche Logik wie SL-Ratchet-Regel).
+            if self.config.get("fee_guard_enabled", True):
+                fg_mult = float(self.config.get("fee_guard_mult", 4.0) or 0)
+                if fg_mult > 0:
+                    frame_lines.append(
+                        f"FEE-WÄCHTER: sl_pct muss mind. {fg_mult * 0.12:.2f}% betragen "
+                        f"({fg_mult:g}× Roundtrip-Fees ~0.12%). Engere Stops werden technisch "
+                        f"geblockt, weil Gebühren das geplante Risiko auffressen würden – "
+                        f"wähle SL-Distanzen bewusst darüber.")
             frame_block = ("=== TRADE-RAHMEN (vom Trader vorgegeben) ===\n"
                            + "\n".join(frame_lines) + "\n\n")
 

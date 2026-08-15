@@ -468,6 +468,76 @@ Entscheidungen ALLE drei gleichzeitig gelten:
   gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
 
 ## Offene Entscheidungen des Users
+- ERLEDIGT 15.06.: Fee-Wächter (nur Option 1) freigegeben und umgesetzt.
+- Offen: Option 2 aus dem Fee-Vorschlag (Fees explizit ins Lern-Feedback/Rewards der
+  KI, damit sie selbst weitere Stops lernt) — vertagt, wartet auf User-Wunsch.
+- Optional offen: "Fees vs. Risiko"-Anzeige an der Trade-Karte (reine Anzeige).
+- ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
+- ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
+- ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)
+- Offen: Render-Deploy durch User (aktiviert Phase 4 + 5 + 6 in Prod; danach Prod-Migration
+  0.5 + Reward-Backfill ausführen, Reihenfolge siehe eigener Abschnitt). User wurde
+  informiert: Deploy kann JETZT erfolgen.
+- Offen: Phase-7-Richtung (Regime-Brücke =0.7 vs. Shadow-Beweis abwarten)
+- Später: Gate-Aktivierung (nach Shadow-Beweis, 3 Kriterien über 4 Wochen)
+
+## Bekannte Baustellen / Tech-Debt
+- Signal-Evaluation ohne Kerzen-Backfill: Downtime-Lücken labeln falsch/spät — P1,
+  sauber lösbar im ML-Dataset-Builder (candle_cache-basiertes Nach-Labeling)
+- 3 Ergebnis-Wahrheiten — ERLEDIGT durch 0.5 (2026-08-13); Prod-Daten-Migration steht noch aus
+- Swing-Signale bleiben unlabeled — ERLEDIGT durch 0.3 (2026-08-13)
+- ML-Labor (`services/ai_ml_lab.py`): geshuffelte CV etc. — Neubau ERLEDIGT durch Gate v1
+  (services/ml_gate.py, 14.06.); altes ml_lab läuft bewusst unverändert parallel (UI/
+  Rückwärtskompatibilität). P2: nach bewährtem Gate-Betrieb altes ml_lab ablösen/ausbauen.
+- Zwei Regime-Welten ohne Brücke (Observer classify_regime vs. regime_engine v2) — P1 (=0.7)
+- Regime an Rewards zum Close- statt Entry-Zeitpunkt — ERLEDIGT mit ai_rewards-Fix
+  (2026-08-13): _regime_for bevorzugt jetzt entry_market_snapshot
+- ai_decisions ohne Index — ERLEDIGT 14.06. (decisions_ts + decisions_outcome_ts in
+  core/indexes.py, mit Phase 5 mitgenommen)
+- ai_engine.py 3171-Zeilen-Gott-Objekt — P2, nur bei Gelegenheit entflechten, kein Selbstzweck
+
+## Handover-Notiz
+Falls du der neue Agent bist: Lies zuerst diese Datei, dann /app/memory/PRD.md, dann /app/README.md.
+Der letzte Schritt war der Fee-Wächter (15.06., Abschnitt oben: services/bitunix_trade.py
+fee_guard_check in on_signal + Engine-Keys fee_guard_enabled/fee_guard_mult + UI im
+KI-Setup), getestet iteration_23 100%. Davor OOM-Fix + Trade-Manager-Guards
+(iteration_22 100%). Der nächste geplante Schritt ist offen (User entscheidet):
+Option 2 Fee-Lern-Feedback, Regime-Brücke (=0.7, P1) oder Shadow-Beweis abwarten.
+Der User muss außerdem noch Render deployen (aktiviert Fee-Wächter + Phase 4+5+6-Fixes
+in Prod) und danach die Prod-Migration 0.5 + Reward-Backfill ausführen (Anleitung oben).
+Es gibt keine offenen ungetesteten Änderungen.
+PFLICHT-REGEL (User-Wunsch): Nach jedem abgeschlossenen Schritt dem User einen Abschnitt
+"🧪 So testest du es selbst" liefern: (1) Preview-URL + Klickpfad im UI oder konkreter API-Aufruf,
+(2) was bei Erfolg zu sehen ist, (3) Hinweis, falls nur in Dev und noch nicht auf Render sichtbar.
+Wichtig: Diese Umgebung läuft auf FRISCHER lokaler MongoDB; PROD_MONGO_URL/PROD_DB_NAME in
+/app/backend/.env sind der NUR-LESEND-Zugang zur echten Render-DB (für Analysen/Migrationstests).
+LLM-Keys sind aktiv (alle 5 Provider), KI Trader in Dev bewusst noch enabled=False.
+Bitunix-/Telegram-/Supabase-Keys bewusst NICHT gesetzt (siehe Umgebung & echte Daten).
+mischer Uplift: Ø-R pro Trade der durchgelassenen Menge ≥ +20% vs. ungefiltert (inkl. Fees)
+3. Brier-Score besser als Baseline (konstante Win-Rate) — Kalibrierung allein reicht nicht
+
+## Noch nicht getestet (Testing-Backlog)
+- (leer)
+
+## Entscheidungen des Users (beantwortet 2026-08-13, 2. Session)
+- Phase-0-Fixes (0.1–0.3) sind bereits auf Render deployt ✓
+- KEINE Render Persistent Disk vorhanden → 0.6 braucht Alternativlösung (siehe "Als Nächstes")
+- Mongo = Gratis-Tier (512 MB) → 200-Tage-Snapshot-Retention aus 0.1 bleibt (≈140–160 MB + Notbremse)
+- Eskalations-Design: GATE VOR SIZER ✓
+- ML-Modell v1: KRYPTO-ONLY ✓
+
+## RCA-Notiz ai_rewards (aktualisiert 14.08.)
+- User hat bestätigt: Er hat am 13.08. NICHT "Belohnungsdaten löschen" geklickt.
+- Ursache damit UNBESTÄTIGT (evtl. Kumpel mit Admin-Zugang oder Deploy-Nebeneffekt).
+  Der Fix (backfill_missing + include_cleared) ist davon unabhängig und deckt beide Fälle ab.
+- Empfehlung (Backlog): Lösch-Button künftig mit Bestätigungsdialog + Audit-Log (wer/wann),
+  gilt auch für "Verlauf/Trades löschen" (siehe ⚠️ 167→96 auto_trades oben).
+
+## Offene Entscheidungen des Users
+- ERLEDIGT 15.06.: Fee-Wächter (nur Option 1) freigegeben und umgesetzt.
+- Offen: Option 2 aus dem Fee-Vorschlag (Fees explizit ins Lern-Feedback/Rewards der
+  KI, damit sie selbst weitere Stops lernt) — vertagt, wartet auf User-Wunsch.
+- Optional offen: "Fees vs. Risiko"-Anzeige an der Trade-Karte (reine Anzeige).
 - ERLEDIGT 14.08.: Self-Tuning-Guard (Variante a) + Phase-4-Zahlen freigegeben/umgesetzt
 - ERLEDIGT 14.06.: Gate-v1-Datenbasis (Prod-Signale+Ghost+Decisions, nur lesend) freigegeben
 - ERLEDIGT 14.06.: Trade-Schwund 167→96 + Reward-Löschung = Kumpel (User bestätigt, RCA zu)

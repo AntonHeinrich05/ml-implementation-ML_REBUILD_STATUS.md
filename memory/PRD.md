@@ -112,9 +112,20 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
   100% Bugfix-Scope); Regressionen test_swing_and_profit_lock + test_review_bugfix_e2e
   32/32 (nach Bereinigung von Dev-DB-Testresten: trade_guard_state paused_until).
 
+## ML-Umbau Fortsetzung (15.06., 7. Handover — Fee-Wächter)
+- Repo Branch 0.69 nach /app geklont; .env selektiv (LLM-Keys, ADMIN, PROD_* nur lesend).
+  Vorheriger Agent starb mitten in der Fee-Wächter-Umsetzung ohne Push → sauber neu gebaut.
+- **Fee-Wächter** (User: nur Option 1): KI-Trade wird nur eröffnet, wenn SL-Distanz ≥
+  fee_guard_mult × Roundtrip-Fees (Default 4× × 0,12% = 0,48%). Enforcement an EINEM Punkt
+  in bitunix_trade.on_signal (nach finaler SL-Bestimmung → deckt Live/Sammel/Panel-Trades ab),
+  Engine-Keys fee_guard_enabled/fee_guard_mult (nicht KI-änderbar), Prompt-Hinweis im
+  Trade-Rahmen, UI-Controls im KI-Setup (ai-fee-guard-enabled-select/-mult-select).
+- Tests: tests/test_fee_guard.py 6/6; Regressionen Phase-4 7/7, Guards 9/9, Gate 11/11;
+  Testing-Agent iteration_23: Backend 100% + Frontend 100%.
+
 ## Backlog / Nächste Aufgaben
-- P0: User: Render-Deploy (aktiviert Phase 4+5+6 in Prod), danach Migration 0.5 + Reward-Backfill
-- P1: Phase 7 (User entscheidet): Regime-Brücke (=0.7) oder Shadow-Beweis abwarten
+- P0: User: Render-Deploy (aktiviert Fee-Wächter + Phase 4+5+6 in Prod), danach Migration 0.5 + Reward-Backfill
+- P1: Phase 7 (User entscheidet): Fee-Lern-Feedback (Option 2), Regime-Brücke (=0.7) oder Shadow-Beweis abwarten
 - P1: Prod-Befehle nach Deploy (Migration 0.5 Dry-Run → --apply → Reward-Backfill)
 - P1: Backfill-Fortschritt als Statusleiste im Dashboard
 - P1: Live-Verifikation der Bitunix-uPnL-Anzeige mit echtem API-Key (nur auf Render möglich)

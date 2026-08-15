@@ -30,6 +30,7 @@ import json
 import hashlib
 import logging
 import aiohttp
+import uuid
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_HALF_UP
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
@@ -38,6 +39,35 @@ from services.technical_indicators import TechnicalIndicators
 from services.backtester import effective_leverage
 
 logger = logging.getLogger(__name__)
+
+
+def fee_guard_min_sl_pct(fee_percent: float, mult: float) -> float:
+    """Mindest-SL-Distanz in % = mult × Roundtrip-Fees (2 × fee_percent)."""
+    return max(0.0, float(mult)) * 2.0 * max(0.0, float(fee_percent))
+
+
+def fee_guard_check(ai_cfg: Dict, cfg: Dict, entry: float, sl: float):
+    """Fee-Wächter (KI-Trader): blockt Trades, deren SL-Distanz unter dem
+    Vielfachen der Roundtrip-Fees liegt – mathematisch garantierte
+    Fee-Verlierer. Liefert (ok, grund)."""
+    ai_cfg = ai_cfg or {}
+    if not ai_cfg.get("fee_guard_enabled", True):
+        return True, ""
+    try:
+        mult = float(ai_cfg.get("fee_guard_mult", 4.0) or 0)
+    except (TypeError, ValueError):
+        mult = 4.0
+    if mult <= 0 or not entry or not sl:
+        return True, ""
+    fee = float((cfg or {}).get("fee_percent", 0.06) or 0.06)
+    min_pct = fee_guard_min_sl_pct(fee, mult)
+    sl_dist_pct = abs(float(entry) - float(sl)) / float(entry) * 100.0
+    if sl_dist_pct + 1e-9 < min_pct:
+        return False, (
+            f"Fee-Wächter: SL-Distanz {sl_dist_pct:.3f}% < Minimum {min_pct:.2f}% "
+            f"({mult:g}× Roundtrip-Fees {2 * fee:.2f}%) – Gebühren würden das "
+            f"geplante Risiko auffressen (abschaltbar im KI-Setup)")
+    return True, ""
 
 
 # ---------------------------------------------------------------------------
@@ -897,6 +927,25 @@ class AutoTradeManager:
                     risk = abs(entry - sl) or risk
             except (TypeError, ValueError):
                 pass
+
+        # ---- Fee-Wächter (nur KI-Trader): Physik-Grenze statt Stil-Vorgabe.
+        # Der finale SL steht erst HIER fest (Coin-Config oder use_ai_levels) –
+        # deshalb sitzt der Wächter an dieser Stelle und deckt alle Pfade ab
+        # (Live-Signale, Sammel-Trades, KI-Panel-Trades). Abschaltbar im Setup.
+        if strategy_id == "ai_trader":
+            fg_ok, fg_reason = fee_guard_check(ai_cfg, cfg, entry, sl)
+            if not fg_ok:
+                logger.info(f"AutoTrade blockiert {symbol} {side}: {fg_reason}")
+                signal["_reject_reason"] = fg_reason
+                if not collection:
+                    try:
+                        await self.db.ai_chat.insert_one({
+                            "id": str(uuid.uuid4()), "role": "governance",
+                            "text": f"Trade {side} {symbol} blockiert – {fg_reason}",
+                            "ts": datetime.now(timezone.utc).isoformat()})
+                    except Exception:
+                        pass
+                return None
 
         # Auto-Leverage: Hebel so setzen, dass die Liquidation den konfigurierten
         # Abstand hinter dem Stop-Loss hat (sonst fester Hebel aus der Config)

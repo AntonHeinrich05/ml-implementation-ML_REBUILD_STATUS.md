@@ -1253,6 +1253,19 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
                 {[15, 30, 45, 60, 120].map(v => <option key={v} value={v}>{`${v} min`}</option>)}
               </select>
             </label>
+            <label title="Fee-Wächter: Ein KI-Trade wird nur eröffnet, wenn seine SL-Distanz mindestens das eingestellte Vielfache der Roundtrip-Fees (2× Gebühr, Standard 0,12%) beträgt. Blockt nur mathematisch garantierte Fee-Verlierer – die KI darf sonst frei scalpen. Gilt für alle KI-Trades inkl. Sammel-Trades.">
+              <span>Fee-Wächter</span>
+              <select value={cfg.fee_guard_enabled === false ? 'off' : 'on'} onChange={e => updateConfig({ fee_guard_enabled: e.target.value === 'on' })} data-testid="ai-fee-guard-enabled-select">
+                <option value="on">an</option>
+                <option value="off">aus</option>
+              </select>
+            </label>
+            <label title="Mindest-SL-Distanz als Vielfaches der Roundtrip-Fees (0,12% bei 0,06% je Seite). Beispiel: 4× = 0,48% Mindest-SL-Distanz.">
+              <span>Fee-Faktor (× Fees)</span>
+              <select value={cfg.fee_guard_mult ?? 4} onChange={e => updateConfig({ fee_guard_mult: Number(e.target.value) })} data-testid="ai-fee-guard-mult-select">
+                {[2, 3, 4, 5, 6, 8, 10].map(v => <option key={v} value={v}>{v}×</option>)}
+              </select>
+            </label>
             <label title="Datensammel-Modus (Phase 4): Entscheidungen unter der Live-Schwelle (aber über der Sammel-Schwelle) werden als PAPER-Trades ausgeführt und mit data_collection=true markiert – nie live, kein Kapital, kein Telegram. Liefert dem ML-Training deutlich mehr gelabelte Trades.">
               <span>Datensammlung (Paper)</span>
               <select value={cfg.collection_enabled === false ? 'off' : 'on'} onChange={e => updateConfig({ collection_enabled: e.target.value === 'on' })} data-testid="ai-collection-enabled-select">

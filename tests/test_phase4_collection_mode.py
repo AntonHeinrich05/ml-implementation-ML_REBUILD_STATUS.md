@@ -118,7 +118,10 @@ async def main():
     await db.auto_trades.delete_many({})
     await db.settings.update_one({"_id": "ai_trader_config"},
                                  {"$set": {"collection_max_per_coin": 2,
-                                           "max_trades_per_coin": 1}}, upsert=True)
+                                           "max_trades_per_coin": 1,
+                                           # Fee-Wächter aus: dieser Test prüft Slots/Modi,
+                                           # die Fixture-SLs (ATR) liegen unter 4× Fees
+                                           "fee_guard_enabled": False}}, upsert=True)
     candles = make_candles()
     base_sig = {"symbol": "TESTUSDT", "type": "LONG",
                 "entry_price": candles[-1]["close"], "strategy_id": "ai_trader",
