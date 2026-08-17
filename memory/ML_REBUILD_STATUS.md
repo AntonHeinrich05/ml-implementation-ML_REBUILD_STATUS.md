@@ -1,5 +1,20 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Bugfix Git-Push)
+- BUG: Push über die Emergent-Plattform ("Save to GitHub") schlug fehl mit
+  "did not receive expected object / index-pack failed". ROOT CAUSE: /app war beim
+  Setup als Shallow-Clone (--depth 1) geklont — dem Repo fehlten die historischen
+  Git-Objekte; zusätzlich hatte der Plattform-Push das origin-Remote entfernt.
+- FIX: origin neu gesetzt (dean06greif-ai/Krypto_Trader.git) + `git fetch
+  --unshallow` — Historie vollständig. Verifiziert (testing_agent iteration_39,
+  alles grün): kein Shallow-Repo mehr, git fsck sauber, Push-Simulation in lokales
+  Bare-Repo erfolgreich, KEINE .env-Dateien getrackt (Keys bleiben lokal),
+  /api/health ok. Lehre für künftige Setups: Repo NIE mit --depth 1 klonen,
+  wenn später über die Plattform gepusht werden soll.
+- Hinweis: Der Plattform-Push geht zum verbundenen GitHub-Account des Users
+  (Ziel-Repo wählt die Plattform-UI); für das Render-Deploy muss der Stand danach
+  in dean06greif-ai/Krypto_Trader (Branch) gemerged/gepusht werden.
+
 ## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Paket "Guard-Fixes" UMGESETZT)
 Vom User freigegeben und implementiert (testing_agent iteration_38: Backend+Frontend 100%,
 22/22 Tests grün, keine offenen Issues):
