@@ -281,3 +281,12 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
   laufen weiter. Aktivierung erst nach 1-2 Wochen sauberer Nach-Guard-Daten.
 - Guard-Kette: Wochenende -> Stale -> Regime -> MasterPrompt -> Tages-Limits -> Diversifikation -> Cooldown.
 - Tests: tests/test_stale_price_and_regime_filter.py NEU (5 Blöcke) + 3 Regressions-Suiten grün.
+
+## Iteration 43 — Guard-Cockpit (17.08.2026, testing_agent iteration_41 grün)
+- GET /api/ai/guard-stats?days=7: Block-Statistik je Wächter (10 Kategorien inkl. Fee-Wächter)
+  + Regime-Schatten-Zähler (was der deaktivierte Filter geblockt hätte).
+- Frontend: "Guard-Cockpit"-Block im KI-Setup (ai-guard-cockpit / ai-guard-row-<key> /
+  ai-guard-regime-shadow), Tooltip = letzter Block-Grund.
+- Regime-Qualität bewertet (read-only Prod): Sperre NICHT aktivieren — 14/20 range_ruhig-Verluste
+  waren Nicht-Krypto nach Marktschluss (kontaminierte Statistik). Kriterium für später in
+  ML_REBUILD_STATUS.md dokumentiert.

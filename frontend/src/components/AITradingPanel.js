@@ -111,6 +111,7 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
   const statusRef = useRef(null);
   const [insights, setInsights] = useState(null);
   const [feeGuardStats, setFeeGuardStats] = useState(null);
+  const [guardStats, setGuardStats] = useState(null);
   const [showLearn, setShowLearn] = useState(false);
   const [learning, setLearning] = useState(false);
   // KI-Team (Rollen-Konfiguration)
@@ -274,6 +275,10 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
     try {
       const fg = await fetch(`${API_URL}/api/ai/fee-guard/stats?days=7`).then(r => r.json());
       setFeeGuardStats(fg && typeof fg === 'object' ? fg : null);
+    } catch (e) { /* silent */ }
+    try {
+      const gs = await fetch(`${API_URL}/api/ai/guard-stats?days=7`).then(r => r.json());
+      setGuardStats(gs && typeof gs === 'object' ? gs : null);
     } catch (e) { /* silent */ }
   }, []);
 
@@ -1506,6 +1511,31 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
                   </div>
                 ))}
                 <div style={{ fontSize: 11, opacity: 0.55 }}>{tokenUsage.note}</div>
+              </div>
+            )}
+            {/* Guard-Cockpit: welcher Wächter hat zuletzt wie viele Einstiege verhindert */}
+            {guardStats && (
+              <div style={{ gridColumn: '1 / -1' }} data-testid="ai-guard-cockpit">
+                <div className="ai-learn-title" style={{ margin: '6px 0 4px' }}>
+                  <Prohibit size={13} weight="fill" /> Guard-Cockpit – geblockte Einstiege ({guardStats.days} Tage)
+                </div>
+                {(guardStats.guards || []).filter(g => g.count > 0).length === 0 ? (
+                  <div style={{ fontSize: 12, opacity: 0.7 }} data-testid="ai-guard-cockpit-empty">
+                    Keine Blocks im Zeitraum.
+                  </div>
+                ) : (guardStats.guards || []).filter(g => g.count > 0).map(g => (
+                  <div key={g.key} style={{ fontSize: 12, opacity: 0.9, marginBottom: 2 }}
+                    title={g.last ? `Zuletzt: ${g.last.symbol || ''} ${g.last.action || ''} – ${g.last.reason || ''}` : ''}
+                    data-testid={`ai-guard-row-${g.key}`}>
+                    <b>{g.label}</b>: {g.count}×{g.collection ? ` (davon ${g.collection} Sammel)` : ''}
+                  </div>
+                ))}
+                {guardStats.regime_shadow && !guardStats.regime_shadow.enabled && (
+                  <div style={{ fontSize: 11, opacity: 0.6, marginTop: 2 }} data-testid="ai-guard-regime-shadow"
+                    title="Schatten-Zähler: So viele LIVE-Einstiege hätte der (deaktivierte) Regime-Sperrfilter im Zeitraum geblockt. Hilft zu entscheiden, ob sich das Aktivieren lohnt.">
+                    Regime-Sperre (aus): hätte {guardStats.regime_shadow.would_block_live} Live-Einstiege geblockt ({(guardStats.regime_shadow.list || []).join(', ')})
+                  </div>
+                )}
               </div>
             )}
             <AITraderReset />

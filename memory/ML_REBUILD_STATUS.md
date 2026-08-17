@@ -1,5 +1,33 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Guard-Cockpit + Regime-Qualitäts-Bewertung)
+1. **Guard-Cockpit (umgesetzt, testing_agent iteration_41 grün)**:
+   - Backend: `GET /api/ai/guard-stats?days=7` (routers/ai.py) aggregiert
+     `ai_decisions.blocked_by` in 10 Kategorien (weekend/stale/regime/correlation/
+     direction/cluster/playbook/master/fee/other; fee aus `fee_guard_blocks`),
+     je mit count, Sammel-Anteil und letztem Block-Beispiel.
+   - **Regime-Schatten-Zähler**: Der Endpoint zeigt zusätzlich, wie viele
+     LIVE-Einstiege der (deaktivierte) Regime-Sperrfilter geblockt HÄTTE
+     (signaled-Decisions mit entry_market_snapshot.regime in regime_block_list).
+     → Damit lässt sich die Aktivierungs-Entscheidung datenbasiert treffen.
+   - Frontend: Block "Guard-Cockpit" unten im KI-Setup (`ai-guard-cockpit`,
+     Zeilen `ai-guard-row-<key>`, leerer Zustand `ai-guard-cockpit-empty`,
+     Schatten-Zeile `ai-guard-regime-shadow`), Tooltip je Zeile = letzter Grund.
+   - Tests: `tests/test_guard_cockpit.py` (3 Blöcke, geseedete Kategorisierung);
+     testing_agent legte zusätzlich `backend/tests/test_guard_cockpit_api.py` an.
+2. **Regime-Qualitäts-Bewertung (Antwort auf User-Frage "ist die Erkennung gut
+   genug für die Sperre?")**: NEIN, noch nicht beweisbar — Aktivierung NICHT
+   empfohlen. Belege (scripts/analyze_regime_quality.py, read-only Prod):
+   (a) 14 der 20 range_ruhig-Verluste waren NICHT-Krypto NACH Marktschluss
+   (Fr-Nacht/Sa/So) — die 10%-Winrate ist durch genau die Trades kontaminiert,
+   die der neue Wochenend-Guard jetzt verhindert; (b) "ruhig"-Anteil 82% der
+   Snapshots (Soll ~30%) — Forex-Wochenend-Stale + dünne Percentile-Historie
+   (vol_basis fallback ~50%); (c) alle anderen Regime-Buckets n<15.
+   → Vorgehen: Guards deployen, 1–2 Wochen saubere Daten, dann Schatten-Zähler
+   + analyze_regime_quality erneut prüfen. Aktivierungs-Kriterium (Vorschlag):
+   range_ruhig n>=25 saubere Trades und Winrate <25% und Schatten-Zähler zeigt
+   relevante Trefferzahl.
+
 ## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Stale-Price-Guard + Regime-Sperrfilter)
 Vom User freigegeben, umgesetzt und verifiziert (testing_agent iteration_40: alles grün,
 Backend + Frontend, 23 Testblöcke):

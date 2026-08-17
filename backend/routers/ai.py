@@ -43,6 +43,66 @@ async def ai_fee_guard_stats(days: int = 7):
             "recent": rows[:10]}
 
 
+@router.get("/api/ai/guard-stats")
+async def ai_guard_stats(days: int = 7):
+    """Guard-Cockpit: welcher Wächter hat wie viele KI-Einstiege verhindert.
+    Aggregiert blocked_by der Decisions + Fee-Wächter-Blocks; zeigt zusätzlich,
+    was der (ggf. deaktivierte) Regime-Sperrfilter geblockt HÄTTE (Schatten-Zahl)."""
+    from datetime import datetime, timezone, timedelta
+    days = max(1, min(90, int(days)))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await ai_engine.db.ai_decisions.find(
+        {"ts": {"$gte": cutoff}, "blocked_by": {"$nin": [None, ""]}},
+        {"blocked_by": 1, "symbol": 1, "action": 1, "ts": 1, "data_collection": 1},
+    ).sort("ts", -1).to_list(20000)
+    cats = [
+        ("weekend", "Wochenend-Guard", "Markt geschlossen"),
+        ("stale", "Stale-Price-Guard", "Stale-Price-Guard"),
+        ("regime", "Regime-Sperrfilter", "Regime-Sperrfilter"),
+        ("correlation", "Korrelations-Guard", "Korrelations-Guard"),
+        ("direction", "Richtungs-Guard", "Richtungs-Guard"),
+        ("cluster", "Cluster-Guard", "Cluster-Guard"),
+        ("playbook", "Playbook-Sperre", "Playbook"),
+        ("master", "MasterPrompt-Limits", "MasterPrompt"),
+    ]
+    stats = {k: {"key": k, "label": lbl, "count": 0, "collection": 0, "last": None}
+             for k, lbl, _ in cats}
+    stats["other"] = {"key": "other", "label": "Sonstige", "count": 0,
+                      "collection": 0, "last": None}
+    for r in rows:
+        why = str(r.get("blocked_by") or "")
+        key = next((k for k, _, pat in cats if pat in why), "other")
+        s = stats[key]
+        s["count"] += 1
+        if r.get("data_collection"):
+            s["collection"] += 1
+        if s["last"] is None:
+            s["last"] = {"ts": r.get("ts"), "symbol": r.get("symbol"),
+                         "action": r.get("action"), "reason": why[:200]}
+    fee_rows = await ai_engine.db.fee_guard_blocks.find(
+        {"ts": {"$gte": cutoff}}, {"_id": 0}).sort("ts", -1).to_list(5000)
+    fee_stat = {"key": "fee", "label": "Fee-Wächter", "count": len(fee_rows),
+                "collection": sum(1 for r in fee_rows if r.get("collection")),
+                "last": ({"ts": fee_rows[0].get("ts"), "symbol": fee_rows[0].get("symbol"),
+                          "action": fee_rows[0].get("side"),
+                          "reason": str(fee_rows[0].get("reason") or "")[:200]}
+                         if fee_rows else None)}
+    guards = [stats[k] for k, _, _ in cats] + [fee_stat, stats["other"]]
+    block_list = [str(x) for x in (ai_engine.config.get("regime_block_list") or [])]
+    shadow = {"enabled": bool(ai_engine.config.get("regime_block_enabled", False)),
+              "list": block_list, "would_block_live": 0}
+    if block_list:
+        sig_rows = await ai_engine.db.ai_decisions.find(
+            {"ts": {"$gte": cutoff}, "signaled": True, "data_collection": {"$ne": True}},
+            {"entry_market_snapshot.features.regime": 1}).to_list(20000)
+        shadow["would_block_live"] = sum(
+            1 for r in sig_rows
+            if str((((r.get("entry_market_snapshot") or {}).get("features")) or {})
+                   .get("regime") or "") in block_list)
+    return {"days": days, "total_blocked": sum(g["count"] for g in guards),
+            "guards": guards, "regime_shadow": shadow}
+
+
 @router.post("/api/ai/config")
 async def ai_config(updates: Dict, _: bool = Depends(require_admin)):
     cfg = await ai_engine.update_config(updates)
