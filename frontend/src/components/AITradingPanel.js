@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Robot, PaperPlaneRight, X, Trash, ArrowsClockwise, Lightning, CaretDown, CaretUp, Newspaper, PushPin, Brain, GraduationCap, CheckCircle, XCircle, Sliders, Coins, Flask, ArrowCounterClockwise, PencilSimple, Crown, Plus, FloppyDisk, Warning, ArrowDown, Prohibit } from '@phosphor-icons/react';
+import { Robot, PaperPlaneRight, X, Trash, ArrowsClockwise, Lightning, CaretDown, CaretUp, Newspaper, PushPin, Brain, GraduationCap, CheckCircle, XCircle, Sliders, Coins, Flask, ArrowCounterClockwise, PencilSimple, Crown, Plus, FloppyDisk, Warning, ArrowDown, Prohibit, ChartLineUp } from '@phosphor-icons/react';
 import { toast } from '../lib/toast';
 import { authHeaders } from '../auth';
 import useInstruments, { assetLabel } from '../hooks/useInstruments';
 import useDragScroll from '../hooks/useDragScroll';
 import AILabPanel from './AILabPanel';
+import AIEquityPanel from './AIEquityPanel';
 import AIGovernancePanel from './AIGovernancePanel';
 import AIScheduleEditor from './AIScheduleEditor';
 import AIStrategyLabPanel from './AIStrategyLabPanel';
@@ -120,6 +121,7 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
   const [showLab, setShowLab] = useState(false);
   const [showGov, setShowGov] = useState(false);
   const [showStrat, setShowStrat] = useState(false);
+  const [showCurve, setShowCurve] = useState(false);
   // Lektionen bearbeiten (Trader-Rechte: Stift / Löschen / Hinzufügen)
   const [editLesson, setEditLesson] = useState(null);
   const [newLesson, setNewLesson] = useState(null);
@@ -148,49 +150,57 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
     setShowChatFocus(prev => {
       const next = !prev;
       try { localStorage.setItem(CHAT_FOCUS_STORE_KEY, next ? '1' : '0'); } catch (e) { /* ignore */ }
-      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); }
+      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); setShowCurve(false); }
       return next;
     });
   };
   const toggleLearn = () => {
     setShowLearn(prev => {
       const next = !prev;
-      if (next) { loadInsights(); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); closeChatFocus(); }
+      if (next) { loadInsights(); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); setShowCurve(false); closeChatFocus(); }
       return next;
     });
   };
   const toggleSetup = () => {
     setShowSetup(prev => {
       const next = !prev;
-      if (next) { setShowLearn(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); closeChatFocus(); }
+      if (next) { setShowLearn(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); setShowCurve(false); closeChatFocus(); }
       return next;
     });
   };
   const toggleTeam = () => {
     setShowTeam(prev => {
       const next = !prev;
-      if (next) { setShowLearn(false); setShowSetup(false); setShowLab(false); setShowGov(false); setShowStrat(false); closeChatFocus(); }
+      if (next) { setShowLearn(false); setShowSetup(false); setShowLab(false); setShowGov(false); setShowStrat(false); setShowCurve(false); closeChatFocus(); }
       return next;
     });
   };
   const toggleLab = () => {
     setShowLab(prev => {
       const next = !prev;
-      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowGov(false); setShowStrat(false); closeChatFocus(); }
+      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowGov(false); setShowStrat(false); setShowCurve(false); closeChatFocus(); }
       return next;
     });
   };
   const toggleGov = () => {
     setShowGov(prev => {
       const next = !prev;
-      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowStrat(false); closeChatFocus(); }
+      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowStrat(false); setShowCurve(false); closeChatFocus(); }
       return next;
     });
   };
   const toggleStrat = () => {
     setShowStrat(prev => {
       const next = !prev;
-      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); closeChatFocus(); }
+      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowCurve(false); closeChatFocus(); }
+      return next;
+    });
+  };
+  // Verlauf-Reiter (Equity-Kurve): lädt seine Daten erst beim Öffnen
+  const toggleCurve = () => {
+    setShowCurve(prev => {
+      const next = !prev;
+      if (next) { setShowLearn(false); setShowSetup(false); setShowTeam(false); setShowLab(false); setShowGov(false); setShowStrat(false); closeChatFocus(); }
       return next;
     });
   };
@@ -396,7 +406,7 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
   // Beim Zurückwechseln in die Chat-Ansicht (z.B. aus dem KI-Labor) sofort
   // ans NEUESTE Ende des Verlaufs springen – nicht mehr oben beim ältesten.
   // Chat = Standard-Ansicht: sichtbar, sobald kein Vollfenster offen ist.
-  const chatVisible = !showLearn && !showSetup && !showTeam && !showLab && !showGov && !showStrat;
+  const chatVisible = !showLearn && !showSetup && !showTeam && !showLab && !showGov && !showStrat && !showCurve;
   useEffect(() => {
     if (!chatVisible) return;
     atBottomRef.current = true;
@@ -1028,6 +1038,14 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
             <Flask size={12} weight="bold" /> Strategien
           </button>
           <button
+            className={`ai-setup-toggle ${showCurve ? 'active' : ''}`}
+            onClick={toggleCurve}
+            title="Verlauf: Equity-Kurve der KI-Trades – wird der KI Trader über die Zeit besser?"
+            data-testid="ai-equity-toggle"
+          >
+            <ChartLineUp size={12} weight="bold" /> Verlauf
+          </button>
+          <button
             className={`ai-setup-toggle ${showGov ? 'active' : ''}`}
             onClick={toggleGov}
             title="MasterPrompt (oberstes Gebot) & Daten-Validierung der KI-Änderungen"
@@ -1193,6 +1211,9 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
 
         {/* KI-Labor (Forschung, ML, Gedächtnis, Markt) */}
         {showLab && <AILabPanel />}
+
+        {/* Verlauf: Equity-Kurve der KI-Trades (lädt erst beim Öffnen des Reiters) */}
+        {showCurve && <AIEquityPanel />}
 
         {/* MasterPrompt & Daten-Validierung (nur Trader) */}
         {showGov && <AIGovernancePanel />}
@@ -1746,7 +1767,7 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
         )}
 
         {/* Offene Einstellungs-Vorschläge der KI (nur in der Chat-Ansicht) */}
-        {proposals.length > 0 && !showLab && !showGov && !showStrat && !showTeam && (
+        {proposals.length > 0 && !showLab && !showGov && !showStrat && !showTeam && !showCurve && (
           <div className="ai-proposals-strip" data-testid="ai-proposals-strip">
             <div className="ai-proposals-title">
               <Sliders size={13} weight="bold" /> Einstellungs-Vorschläge der KI ({proposals.length})

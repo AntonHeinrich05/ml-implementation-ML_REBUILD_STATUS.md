@@ -290,3 +290,10 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - Regime-Qualität bewertet (read-only Prod): Sperre NICHT aktivieren — 14/20 range_ruhig-Verluste
   waren Nicht-Krypto nach Marktschluss (kontaminierte Statistik). Kriterium für später in
   ML_REBUILD_STATUS.md dokumentiert.
+
+## Iteration 44 — Hebel-Bestätigung Prod + Verlauf-Reiter (17.08.2026, testing_agent iteration_42 grün)
+- 6 reine Hebel-Senkungs-Vorschläge der KI in PROD per Admin-API bestätigt + in Atlas verifiziert
+  (strategy_coin_configs ai_trader_<SYM>): BTC 8x, QQQ 8x, GBPUSD 6x, EURUSD 6x, ADA 7.2x, DOT 6x.
+  Erhöhende (XRP 22x, SOL 14x) und gemischte/sl_mode-/min_confidence-Vorschläge bewusst unberührt.
+- NEU Reiter "Verlauf": GET /api/ai/equity-curve (days/mode-Filter, Reset-sicher) + AIEquityPanel.js
+  (SVG-Equity-Kurve, KPIs, Lazy-Load erst beim Tab-Klick, exklusiv zu anderen Reitern).

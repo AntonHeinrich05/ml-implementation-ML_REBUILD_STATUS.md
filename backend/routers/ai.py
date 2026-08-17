@@ -103,6 +103,50 @@ async def ai_guard_stats(days: int = 7):
             "guards": guards, "regime_shadow": shadow}
 
 
+@router.get("/api/ai/equity-curve")
+async def ai_equity_curve(days: int = 0, mode: str = "all"):
+    """Equity-Kurve des KI-Traders (Reiter "Verlauf"): kumulierter realisierter
+    PnL über die geschlossenen KI-Trades. days=0 = gesamte Historie;
+    mode: all | live (ohne Sammel-Trades) | collection (nur Sammel-Trades)."""
+    from datetime import datetime, timezone, timedelta
+    days = max(0, min(365, int(days)))
+    q = {"strategy_id": "ai_trader", "status": {"$ne": "open"}}
+    if days:
+        q["closed_at"] = {"$gte": (datetime.now(timezone.utc)
+                                   - timedelta(days=days)).isoformat()}
+    mode = (mode or "all").lower()
+    if mode == "live":
+        q["data_collection"] = {"$ne": True}
+    elif mode == "collection":
+        q["data_collection"] = True
+    else:
+        mode = "all"
+    rows = await ai_engine.db.auto_trades.find(
+        q, {"closed_at": 1, "realized_pnl": 1, "fees_paid": 1, "symbol": 1,
+            "side": 1, "data_collection": 1}).sort("closed_at", 1).to_list(5000)
+    points, equity, peak, max_dd, wins = [], 0.0, 0.0, 0.0, 0
+    for r in rows:
+        pnl = float(r.get("realized_pnl") or 0)
+        equity += pnl
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+        if pnl > 0:
+            wins += 1
+        points.append({"ts": r.get("closed_at"), "symbol": r.get("symbol"),
+                       "side": r.get("side"), "pnl": round(pnl, 4),
+                       "equity": round(equity, 4),
+                       "dc": bool(r.get("data_collection"))})
+    n = len(points)
+    return {"days": days, "mode": mode, "points": points,
+            "summary": {"trades": n, "wins": wins,
+                        "winrate": round(100 * wins / n, 1) if n else 0.0,
+                        "total_pnl": round(equity, 2),
+                        "peak_equity": round(peak, 2),
+                        "max_drawdown": round(max_dd, 2),
+                        "fees": round(sum(float(r.get("fees_paid") or 0)
+                                          for r in rows), 2)}}
+
+
 @router.post("/api/ai/config")
 async def ai_config(updates: Dict, _: bool = Depends(require_admin)):
     cfg = await ai_engine.update_config(updates)

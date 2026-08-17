@@ -1,5 +1,33 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Hebel-Bestätigung Prod + Verlauf-Reiter)
+1. **Hebel-Vorschläge in PROD bestätigt (User-Auftrag "tu das")**: Über das
+   offizielle Prod-Admin-API (POST /api/ai/proposals/{id} action=approve auf
+   crypto-scanner-backend-hil2.onrender.com, Präzedenzfall Iteration 39) wurden
+   die 6 REINEN Hebel-Senkungs-Vorschläge der KI bestätigt und read-only in
+   Atlas verifiziert (landen als strategy_coin_configs `ai_trader_<SYM>.config`
+   — NUR der KI-Trader betroffen, andere Strategien unberührt):
+   BTCUSDT 8x, QQQUSDT 8x, GBPUSD 6x, EURUSD 6x, ADAUSDT 7.2x, DOTUSDT 6x.
+   BEWUSST NICHT angefasst: XRPUSDT 22x (wäre ERHÖHUNG), SOLUSDT 14x (13→14,
+   keine Senkung), DOT-Mischvorschlag mit sl_mode=atr, alle sl_mode-/
+   min_confidence-/cooldown-Vorschläge (nicht beauftragt, liegen weiter in
+   needs_confirmation). Hinweis: /api/ai/proposals/actionable ist in Prod leer,
+   weil autonomy=auto — needs_confirmation-Vorschläge sind nur per API/DB sichtbar.
+2. **NEUER Reiter "Verlauf" (Equity-Kurve der KI-Trades)** — testing_agent
+   iteration_42 alles grün (inkl. Lazy-Load-Nachweis):
+   - Backend: `GET /api/ai/equity-curve?days=0..365&mode=all|live|collection`
+     (routers/ai.py): kumulierter realisierter PnL der geschlossenen
+     ai_trader-Trades, zeitlich sortiert; summary mit trades/wins/winrate/
+     total_pnl/peak_equity/max_drawdown/fees. Leere DB (Reset) → leere Kurve.
+   - Frontend: `AIEquityPanel.js` (SVG-Kurve im Stil der DeepAnalytics-Equity,
+     Mode-Buttons Alle/Live-Logik/Sammel, Zeitraum Gesamt/7/30/90 Tage, Reload,
+     KPIs, Empty-State). Tab-Button "Verlauf" (`ai-equity-toggle`) neben
+     "Strategien"; exklusiv zu den anderen Reitern (toggleCurve, chatVisible,
+     Proposals-Banner um !showCurve erweitert). Daten laden ERST beim Öffnen
+     des Reiters (Komponente mountet erst dann).
+   - Tests: `tests/test_ai_equity_curve.py` (4 Blöcke) + vom testing_agent
+     ergänzt `backend/tests/test_ai_equity_curve_api.py`.
+
 ## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Guard-Cockpit + Regime-Qualitäts-Bewertung)
 1. **Guard-Cockpit (umgesetzt, testing_agent iteration_41 grün)**:
    - Backend: `GET /api/ai/guard-stats?days=7` (routers/ai.py) aggregiert
