@@ -272,3 +272,12 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 - be_mode=crv Default für ai_trader (BE ab +1R); explizite Settings + andere Strategien unberührt.
 - Tests: tests/test_weekend_guard_and_fee_v2.py NEU (5 Blöcke); Regression 9 Suiten grün.
 - Offen (P2, User-Entscheidung): Stale-Price-Guard vor Entry (EURUSD-Doppel-Trade mit 45-min-altem Preis).
+
+## Iteration 42 — Stale-Price-Guard + Regime-Sperrfilter (17.08.2026, testing_agent iteration_40 grün)
+- Stale-Price-Guard aktiv (stale_price_max_min=10, 0-120, UI ai-stale-price-select): _emit_signal lehnt
+  Live- und Sammel-Einstiege auf Kursen > X min Alter ab; leerer Buffer blockt nicht.
+- Regime-Sperrfilter eingebaut, Default AUS (regime_block_enabled=false, Liste ["range_ruhig"],
+  UI ai-regime-block-select): wenn aktiv, blockt nur Live-Entries (+ Governance-Eintrag), Sammel-Trades
+  laufen weiter. Aktivierung erst nach 1-2 Wochen sauberer Nach-Guard-Daten.
+- Guard-Kette: Wochenende -> Stale -> Regime -> MasterPrompt -> Tages-Limits -> Diversifikation -> Cooldown.
+- Tests: tests/test_stale_price_and_regime_filter.py NEU (5 Blöcke) + 3 Regressions-Suiten grün.

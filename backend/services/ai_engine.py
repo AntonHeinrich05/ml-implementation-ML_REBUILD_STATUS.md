@@ -128,6 +128,14 @@ DEFAULT_AI_CONFIG = {
     # V2: zusätzliches dynamisches SL-Minimum = fee_guard_atr_mult × 1m-ATR%.
     # Verhindert Stops im Markt-Rauschen (KI klebte SLs ans 0,5%-Fee-Minimum).
     "fee_guard_atr_mult": 4.0,
+    # Stale-Price-Guard: Entry ablehnen, wenn die letzte Kerze älter ist (min; 0=aus).
+    # RCA 17.08.: EURUSD-Doppel-Trade nutzte einen ~45 min alten Preis (Feed hing).
+    "stale_price_max_min": 10,
+    # Regime-Sperrfilter (Default AUS, erst nach 1-2 Wochen sauberer Nach-Guard-
+    # Daten aktivieren): blockt LIVE-Neueinstiege in den gelisteten Regimen;
+    # Sammel-Trades laufen bewusst weiter, damit die Statistik den Filter beweist.
+    "regime_block_enabled": False,
+    "regime_block_list": ["range_ruhig"],
     # Max. gleichzeitig offene KI-Trader-Trades pro Coin (1–5). Default 1 =
     # bisheriges Verhalten (strikt ein Trade pro Coin). Nur der KI-Trader nutzt
     # dieses Limit; alle anderen Strategien bleiben bei strikt 1 Trade pro Coin.
@@ -608,6 +616,16 @@ class AIEngine:
                 self.config["fee_guard_atr_mult"] = max(0.0, min(30.0, float(updates["fee_guard_atr_mult"])))
             except (TypeError, ValueError):
                 pass
+        if "stale_price_max_min" in updates:
+            try:
+                self.config["stale_price_max_min"] = max(0.0, min(120.0, float(updates["stale_price_max_min"])))
+            except (TypeError, ValueError):
+                pass
+        if "regime_block_enabled" in updates:
+            self.config["regime_block_enabled"] = bool(updates["regime_block_enabled"])
+        if "regime_block_list" in updates and isinstance(updates["regime_block_list"], list):
+            self.config["regime_block_list"] = [
+                str(x).strip()[:40] for x in updates["regime_block_list"] if str(x).strip()][:10]
         if "collection_enabled" in updates:
             self.config["collection_enabled"] = bool(updates["collection_enabled"])
         if "collection_min_confidence" in updates:
@@ -2077,6 +2095,50 @@ class AIEngine:
             logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {wk_why}")
             dec["blocked_by"] = wk_why
             return False
+        # ---- Stale-Price-Guard: kein Einstieg auf veralteten Kursen ----
+        # RCA 17.08.: zwei EURUSD-Trades nutzten denselben ~45 min alten Preis
+        # (hängender Forex-Feed). Gilt für Live- UND Sammel-Trades (veraltete
+        # Preise sind auch als ML-Label wertlos). 0 = aus.
+        try:
+            max_age_min = float(self.config.get("stale_price_max_min", 10) or 0)
+        except (TypeError, ValueError):
+            max_age_min = 10.0
+        if max_age_min > 0 and self.scanner is not None:
+            buf = (getattr(self.scanner, "candle_buffer", {}) or {}).get(sym) or []
+            last_ts = float((buf[-1].get("timestamp") or 0) if buf else 0)
+            if last_ts > 0:
+                age_min = (time.time() * 1000.0 - last_ts) / 60000.0
+                if age_min > max_age_min:
+                    why = (f"Stale-Price-Guard: letzter Kurs von {sym} ist {age_min:.0f} min "
+                           f"alt (Limit {max_age_min:g} min) – kein Einstieg auf veralteten Daten")
+                    logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {why}")
+                    dec["blocked_by"] = why
+                    return False
+        # ---- Regime-Sperrfilter (Default AUS) ----
+        # Blockt LIVE-Neueinstiege in unklaren Regimen (Befund 17.08.:
+        # range_ruhig nur ~10% Winrate). Sammel-Trades laufen bewusst weiter,
+        # damit die Statistik den Filter später beweisen/widerlegen kann.
+        if not collection and self.config.get("regime_block_enabled", False):
+            try:
+                from services.ai_market_observer import market_observer
+                snap = market_observer.snapshots.get(sym) or {}
+                reg = str(((snap.get("features") or {}).get("regime")) or "")
+            except Exception:
+                reg = ""
+            block_list = [str(x) for x in (self.config.get("regime_block_list") or [])]
+            if reg and reg in block_list:
+                why = (f"Regime-Sperrfilter: {sym} ist im Regime '{reg}' – Neueinstiege in "
+                       f"unklaren Marktphasen gesperrt (Sammel-Trades laufen weiter)")
+                logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {why}")
+                dec["blocked_by"] = why
+                try:
+                    await self.db.ai_chat.insert_one({
+                        "id": str(uuid.uuid4()), "role": "governance",
+                        "text": f"Trade {dec['action']} {sym} blockiert – {why}",
+                        "ts": _now_iso()})
+                except Exception:
+                    pass
+                return False
         # ---- MasterPrompt: oberstes Gebot, technisch erzwungen ----
         try:
             open_ai_trades = await self.db.auto_trades.count_documents(

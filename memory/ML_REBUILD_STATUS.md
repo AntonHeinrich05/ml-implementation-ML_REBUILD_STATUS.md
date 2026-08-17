@@ -1,5 +1,38 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Stale-Price-Guard + Regime-Sperrfilter)
+Vom User freigegeben, umgesetzt und verifiziert (testing_agent iteration_40: alles grün,
+Backend + Frontend, 23 Testblöcke):
+1. **Stale-Price-Guard (aktiv, Default 10 min)**: `ai_engine._emit_signal` lehnt
+   KI-Einstiege ab, wenn die letzte Kerze des Symbols älter als
+   `stale_price_max_min` ist (Klemme 0–120, 0=aus). Gilt für Live- UND
+   Sammel-Trades (veraltete Preise sind auch als ML-Label wertlos). Leerer
+   Buffer (Boot) blockt nicht. RCA: EURUSD-Doppel-Trade auf ~45 min altem Preis.
+   UI: Dropdown "Preis-Frische (min)" (`ai-stale-price-select`).
+2. **Regime-Sperrfilter (eingebaut, Default AUS — bewusst, User-Entscheidung)**:
+   `regime_block_enabled=false`, `regime_block_list=["range_ruhig"]`. Wenn aktiv:
+   blockt NUR Live-Neueinstiege (Governance-Feed-Eintrag); Sammel-Trades laufen
+   bewusst weiter, damit die Statistik den Filter beweisen/widerlegen kann.
+   Regime-Quelle: `market_observer.snapshots` (aktuellstes Regime pro Symbol).
+   UI: Dropdown "Regime-Sperre" (`ai-regime-block-select`).
+   AKTIVIEREN erst nach 1–2 Wochen sauberer Nach-Wochenend-Guard-Daten —
+   dann Winrate je Regime neu prüfen (big_check_prod.py Abschnitt J/G).
+3. Guard-Reihenfolge in `_emit_signal`: Wochenend-Guard → Stale-Price-Guard →
+   Regime-Sperrfilter → MasterPrompt → Tages-Limits → Diversifikation → Cooldowns.
+4. Neue Config-Keys sind NICHT in der KI-Selbst-Tuning-Whitelist (KI kann sie
+   nicht selbst verstellen).
+- Tests: NEU `tests/test_stale_price_and_regime_filter.py` (5 Blöcke; nutzt
+  gemockten `master_prompt.check_trade` als kontrollierten Endpunkt, um
+  Guard-Passieren nachzuweisen). Regression grün: test_weekend_guard_and_fee_v2,
+  test_fee_guard, test_phase4_collection_mode.
+- Hebel-Frage des Users beantwortet (siehe Chat 17.08.): Hoher Hebel erschafft
+  keinen Edge — bei fixer Marge skaliert er Gewinn/Verlust/Fees proportional und
+  erhöht nur Varianz + $-Risiko pro Trade (50x + 0,5% SL = 25% der Marge pro
+  Stop; 83x ≈ 42%; live zusätzlich Liquidationsnähe ~1,2%). Der Fee-Anteil am
+  Verlust hängt an der SL-Distanz (0,12%/sl_pct), NICHT am Hebel. Empfehlung:
+  KI-Proposals (8–14x) in Prod bestätigen; "Lotterie-Charakter" besser über CRV
+  (kleines Risiko, weites TP/Runner) abbilden als über Hebel.
+
 ## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Bugfix Git-Push)
 - BUG: Push über die Emergent-Plattform ("Save to GitHub") schlug fehl mit
   "did not receive expected object / index-pack failed". ROOT CAUSE: /app war beim

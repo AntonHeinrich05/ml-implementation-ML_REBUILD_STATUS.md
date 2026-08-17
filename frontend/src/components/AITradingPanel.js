@@ -1305,6 +1305,19 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
                 {[0, 2, 3, 4, 6, 8].map(v => <option key={v} value={v}>{v === 0 ? 'aus' : `${v}×`}</option>)}
               </select>
             </label>
+            <label title="Stale-Price-Guard: blockt KI-Einstiege, wenn die letzte Kurskerze des Coins älter ist als das Limit (hängender Datenfeed, z.B. Forex-Feed am Wochenende). 0 = aus.">
+              <span>Preis-Frische (min)</span>
+              <select value={cfg.stale_price_max_min ?? 10} onChange={e => updateConfig({ stale_price_max_min: Number(e.target.value) })} data-testid="ai-stale-price-select">
+                {[0, 3, 5, 10, 15, 30].map(v => <option key={v} value={v}>{v === 0 ? 'aus' : `${v} min`}</option>)}
+              </select>
+            </label>
+            <label title="Regime-Sperrfilter: blockt LIVE-Neueinstiege, solange der Coin in einem unklaren Regime steckt (Standard-Liste: range_ruhig – dort historisch nur ~10% Winrate). Sammel-Trades laufen bewusst weiter, damit die Statistik den Filter beweisen kann. Empfehlung: erst nach 1–2 Wochen sauberer Nach-Guard-Daten aktivieren.">
+              <span>Regime-Sperre</span>
+              <select value={cfg.regime_block_enabled ? 'on' : 'off'} onChange={e => updateConfig({ regime_block_enabled: e.target.value === 'on' })} data-testid="ai-regime-block-select">
+                <option value="off">aus</option>
+                <option value="on">an</option>
+              </select>
+            </label>
             <label title="Blockier-Statistik: Wie oft der Fee-Wächter in den letzten 7 Tagen einen KI-Trade geblockt hat und welche Roundtrip-Gebühren (Kapital × Hebel × 2 × Fee) diese Trades mindestens gekostet hätten.">
               <span>Geblockt (7 Tage)</span>
               <span className="mono" data-testid="ai-fee-guard-stats">
