@@ -1,5 +1,106 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — GROSSER CHECK, nur Analyse)
+- 9. Handover: Repo Branch 16.8-New nach /app geklont, .env selektiv übernommen
+  (LLM-Keys, ADMIN, PROD_MONGO_URL/PROD_DB_NAME nur lesend; Bitunix/Telegram/Supabase
+  bewusst NICHT). App lauffähig verifiziert: Backend healthy, Admin-Login ok, Frontend
+  inkl. Chart + Regime-Badge ok, Boot-Backfill 22/22 Symbole, Prod-Lesezugriff ok
+  (auto_trades=171, ai_decisions=42.478, ai_rewards=61, ml_gate_models=6).
+- LÜCKE GESCHLOSSEN: Diese Status-Datei war für die Iterationen 28–40 (siehe PRD.md)
+  nicht nachgezogen worden. Kurzfassung: Bugfix-Sessions (manuelle Trades sichtbar,
+  Fee-Doppelzählung, %-Anzeige geschlossener Trades), RAM-Guard (malloc_trim),
+  neue Modell-Kataloge, Iteration 39/40 = Prod-Settings live geflippt
+  (use_liquidation_data=true, Learner-Rolle → groq gpt-oss-120b). Details in PRD.md.
+- DIESE SESSION (nur lesend, KEINE Code-Änderungen): Großer Check auf User-Wunsch.
+  Skripte: backend/scripts/big_check_prod.py + backend/scripts/trade_review_chart.py
+  (beide read-only gegen PROD). Roh-Trade-Review: /app/memory/trade_review_raw.txt.
+
+### Befunde des großen Checks (2026-08-17, Prod nur lesend)
+1. **P0 WOCHENEND-/STALE-TRADING (neu, kritisch)**: Die KI eröffnet am Wochenende
+   Trades auf Nicht-Krypto (EURUSD, GBPUSD, USDJPY, GOLD, SILVER, OIL, SPY, QQQ),
+   obwohl die realen Märkte zu sind — Bitunix liefert quasi eingefrorene Preise
+   (Bewegung ~0,01–0,1%/h). Beweise: EURUSD LONG und SHORT GLEICHZEITIG offen zum
+   IDENTISCHEN Entry 1.158883 (17.08. 05:09 + 05:43, Sonntag); GOLD-Trades mit
+   identischem Entry 4432.100098 in zwei Trades; 5 von 8 offenen Trades sind
+   Wochenend-Nicht-Krypto. Folgen: (a) Zombie-Trades verstopfen die Richtungs-Slots
+   → Richtungs-Guard blockt alles Weitere (= das "Limit guard"-Problem des Kumpels),
+   (b) ML-Labels/Regime-Statistik verschmutzt, (c) Paper-PnL auf nicht handelbaren
+   Preisen ist wertlos.
+2. **"LIMIT GUARD" AUFGEKLÄRT**: fee_guard_blocks=0 (Fee-Wächter blockt NICHTS mehr).
+   Was wirklich blockt (7d, decisions.blocked_by): ~220x Richtungs-Guard ("bereits
+   5 offene LONG/SHORT-Risiken" = collection_max_same_direction), ~35x Korrelations-
+   Guard, Governance-Feed 16x "Limit 3, kein weiterer gleichgerichteter Trade"
+   (= live max_same_direction=3). Kette: Wochenend-Zombie-Trades halten die Slots
+   dauerhaft besetzt. Von 1.343 LONG/SHORT-Decisions in 7d wurden nur 111 signaled.
+   959 fielen still durch (unter min_confidence 68 bzw. Collection-Cooldown).
+3. **FEE-WÄCHTER-NEBENWIRKUNG**: Die KI klebt SLs fast immer exakt ans
+   0,5%-Minimum (4×Fees), teils wörtlich "SL 0,5% aufgrund Fee-Blockade" — Struktur-
+   SLs gehen verloren, der Wächter blockt nie (0 Blocks), weil die KI ihn durch
+   SL-Schrumpfen umgeht. Chart-Review zeigt: MAE > 1R in vielen Verlierern.
+4. **MFE-VERSCHENKEN**: Verlierer mit MFE ≥ 2R vor dem Stop-out (DOGE 2.54R,
+   ADA 2.15R, offener BNB 2.06R). Ursache: be_mode="tp1" (Breakeven erst bei
+   TP1-Touch), TP1 aber bei CRV 2–3 → BE greift fast nie. be_mode="crv"
+   (BE ab 1R, be_trigger_crv existiert schon) wäre per Setting umstellbar.
+5. **REGIME v2 LÄUFT** (Deploy 15.08. mittags): Verteilung 7d: ruhig 71% / normal
+   20% / volatil 9%; breakout 13% (vorher 28%); range_ruhig dominiert mit 47,5% —
+   ABER durch Wochenend-Stale-Nicht-Krypto aufgebläht. vol_basis 50/50
+   percentile/fixed_fallback (48h-Historie nach Render-Neustarts noch dünn).
+   Rewards nach Regime: range_ruhig nur 10% Winrate (n=20) → stützt einen
+   Regime-Entry-Filter, aber erst nach sauberen (Weekend-bereinigten) Daten urteilen.
+6. **TOKEN-USAGE**: 1–5M Tokens/Tag, Analyst = 80–90% davon. Kein Kostenproblem
+   (free Modelle; deepseek-v4-pro für trade_manager/learner ≈ 0,2$/Tag). ABER
+   Qualitätsproblem: Analyst (konfiguriert cerebras/gpt-oss-120b) lief am 16.+17.08.
+   per Doppel-Fallback auf openai/gpt-oss-20b:free (schwächstes Modell der
+   OpenRouter-Kette) — Cerebras-Free-Limits (1M/Tag/Key, 30k TPM) + OpenRouter-
+   Free-Limits reichen am Wochenende nicht. Trade-Begründungen der 20b-Trades sind
+   sichtbar generischer ("SL 0,5%, TP1 1,5%, 3:1").
+7. **GATE-SHADOW**: would_block=94% bei threshold 0.45 (271 Decisions mit
+   gate_shadow) — Gate hält fast alles für Verlierer; bei realer Winrate ~30%
+   halbwegs ehrlich, als aktives Gate so unbrauchbar. v6 (auto-Retrain läuft):
+   OOS-AUC 0.597, Brier kalibriert 0.2366 < Baseline 0.2589. Kalibrierungs-Bins
+   an den Rändern verzerrt (0.2–0.3: predicted 0.29 / actual 0.62, n=34).
+8. **KONFIDENZ-KALIBRIERUNG**: Das alte "≥80% = 0% Winrate"-Paradox ist in den
+   Daten seit dem Reset NICHT mehr sichtbar (die KI vergibt schlicht kaum noch ≥80;
+   Buckets: 65-69→25%, 70-74→29%, 75-79→33%, n klein). 21/40 Verluste fee-dominiert.
+9. **WERTE-KORREKTHEIT Frontend/Backend**: risk_usd (= |entry−initial_sl|×qty),
+   Fees-vs-Risiko, pnl_pct_margin (Fix #34), Bitunix-uPnL-Quelle — Logik geprüft,
+   rechnet korrekt. Das echte Anzeige-Problem sind stale Wochenend-Preise bei
+   Nicht-Krypto (werden als live angezeigt).
+10. **OFFENE KI-PROPOSALS** hängen in needs_confirmation: Hebel senken (8–14x),
+    auto_lev_max=10, sl_mode=atr, ENGINE min_confidence 63. Die KI will selbst
+    weniger Hebel — wartet auf User-Klick im UI.
+
+### Bewertung der 4 KI-Wünsche (User-Frage "was hältst du davon")
+1. Tick-Orderflow/CVD/Footprint: ABGELEHNT als Plan. LLM-Zyklus 10–15min kann
+   Millisekunden-Orderflow weder empfangen noch verwerten; Infra (WS-Streams,
+   Footprint-Aggregation) sprengt Render 512MB. Kein Edge auf diesem Horizont.
+2. Dynamischer Fee-Filter: BERECHTIGT — existiert (Fee-Wächter), braucht aber v2
+   wegen Befund 3: Mindest-SL = max(fee_guard_mult×Fees, k×ATR) + Prompt-Regel
+   "Struktur-SL unter Minimum → KEIN Trade statt SL aufweiten/schrumpfen".
+3. Anti-Overfitting-Feedback: EXISTIERT im Kern (Gate-Shadow + Platt-Kalibrierung
+   + Konfidenz-Stats im Lern-Prompt). Kein neuer Baustein — Shadow-Beweis abwarten.
+4. Regime-Sperrfilter: BERECHTIGT (range_ruhig 10% Winrate), ABER erst nach
+   Weekend-Guard + 1–2 Wochen sauberer Daten entscheiden (sonst auf verschmutzter
+   Statistik gebaut).
+
+### Vorgeschlagener Maßnahmen-Plan (WARTET AUF USER-FREIGABE, nichts umgesetzt)
+- [P0] Markt-Kalender-Guard: Nicht-Krypto-Symbole am Wochenende (Fr 22:00 UTC –
+  So 22:00 UTC, konfigurierbar) für KI-Entries sperren + Snapshots als
+  market_closed markieren (Regime-/ML-Statistik filterbar). Kleiner, isolierter Fix.
+- [P1] Fee-Wächter v2: ATR-Kopplung + Prompt-Regel (siehe oben).
+- [P1] be_mode="crv" für ai_trader als Empfehlung/Default prüfen (Setting, evtl.
+  0-Code; User kann es sofort in Prod im UI umstellen).
+- [P1] Analyst-Modell: Fallback-Kette prüfen; Empfehlung an User: Rolle analyst
+  auf groq/gpt-oss-120b (wie learner) oder bezahltes deepseek-v4-flash (~0,06$/M).
+- [P2] Richtungs-Guard nach Weekend-Fix neu bewerten (Slots werden dann frei;
+  erst dann entscheiden, ob 3/5 zu streng ist).
+- [P2] Regime-Entry-Filter (Sperre range_ruhig/drift_ruhig) nach sauberen Daten.
+- User-Aktion ohne Deploy: offene KI-Hebel-Proposals im UI bestätigen.
+
+### Emergent-Key-Frage (beantwortet 17.08.)
+Universal Key funktioniert NUR in Emergent-gehosteten Apps — für die extern auf
+Render deployte App NICHT nutzbar. Bestehende Provider bleiben.
+
 ## Aktueller Stand (Datum: 2026-06-15, 8. Handover, 3. Paket)
 - Paket 3 UMGESETZT (User 15.06., iteration_27 alles grün):
   1. Werte-Tooltips KOMPLETT: alle 14+ Meta-Werte der Trade-Karte haben

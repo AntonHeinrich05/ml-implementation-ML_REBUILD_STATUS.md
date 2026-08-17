@@ -248,3 +248,17 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
 
 ## Iteration 40
 - Learner-Rolle live in Produktion umgestellt (POST /api/ai/roles): openrouter/gpt-oss-20b:free -> groq/openai/gpt-oss-120b (Fallback-Kette cerebras gpt-oss-120b -> gemini flash-lite blieb erhalten). In Atlas verifiziert.
+
+## Großer Check (17.08.2026, 9. Handover — nur Analyse, read-only)
+- Repo 16.8-New nach /app, Umgebung lauffähig (Backend/Frontend/Chart/Prod-Lesezugriff ok).
+- Skripte: backend/scripts/big_check_prod.py, backend/scripts/trade_review_chart.py (read-only);
+  Trade-Review-Rohdaten: /app/memory/trade_review_raw.txt.
+- Kernbefunde: (1) P0 Wochenend-Trading auf Nicht-Krypto mit stale Preisen (EURUSD LONG+SHORT
+  gleichzeitig, identischer Entry; Zombie-Trades verstopfen Richtungs-Slots = das gemeldete
+  "Limit guard"-Problem); (2) Fee-Wächter blockt 0, weil KI SLs ans 0,5%-Minimum klebt;
+  (3) MFE-Verschenken durch be_mode=tp1 (BE erst bei TP1-Touch, TP1 bei CRV 2–3);
+  (4) Analyst lief 16./17.08. per Fallback auf gpt-oss-20b:free (Rate-Limits);
+  (5) Regime v2 aktiv, range_ruhig=10% Winrate (n=20), Statistik aber Weekend-verschmutzt;
+  (6) Gate-Shadow would_block=94% @0.45; (7) Werte-Anzeigen (risk_usd, Fees-vs-Risiko,
+  pnl_pct_margin) rechnen korrekt. Maßnahmen-Plan mit Prioritäten in ML_REBUILD_STATUS.md
+  (wartet auf User-Freigabe). Emergent-Key in externer Render-App NICHT nutzbar (Support bestätigt).
