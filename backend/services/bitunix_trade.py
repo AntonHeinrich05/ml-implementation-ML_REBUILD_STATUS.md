@@ -56,15 +56,22 @@ def effective_fee_percent(cfg: Dict) -> float:
         return coin_fee
 
 
-def fee_guard_min_sl_pct(fee_percent: float, mult: float) -> float:
-    """Mindest-SL-Distanz in % = mult × Roundtrip-Fees (2 × fee_percent)."""
-    return max(0.0, float(mult)) * 2.0 * max(0.0, float(fee_percent))
+def fee_guard_min_sl_pct(fee_percent: float, mult: float,
+                         atr_pct: float = 0.0, atr_mult: float = 0.0) -> float:
+    """Mindest-SL-Distanz in % = max(mult × Roundtrip-Fees, atr_mult × ATR%).
+    V2: der ATR-Anteil koppelt das Minimum an die aktuelle Marktschwankung –
+    Stops im Rauschband (z.B. pauschal 0,5% bei hoher Vola) werden geblockt."""
+    fee_floor = max(0.0, float(mult)) * 2.0 * max(0.0, float(fee_percent))
+    atr_floor = max(0.0, float(atr_mult)) * max(0.0, float(atr_pct))
+    return max(fee_floor, atr_floor)
 
 
-def fee_guard_check(ai_cfg: Dict, cfg: Dict, entry: float, sl: float):
+def fee_guard_check(ai_cfg: Dict, cfg: Dict, entry: float, sl: float,
+                    atr: float = 0.0):
     """Fee-Wächter (KI-Trader): blockt Trades, deren SL-Distanz unter dem
-    Vielfachen der Roundtrip-Fees liegt – mathematisch garantierte
-    Fee-Verlierer. Liefert (ok, grund)."""
+    Vielfachen der Roundtrip-Fees ODER unter dem ATR-Rauschband liegt –
+    mathematisch garantierte Fee-Verlierer bzw. Rausch-Stops.
+    Liefert (ok, grund)."""
     ai_cfg = ai_cfg or {}
     if not ai_cfg.get("fee_guard_enabled", True):
         return True, ""
@@ -74,10 +81,21 @@ def fee_guard_check(ai_cfg: Dict, cfg: Dict, entry: float, sl: float):
         mult = 4.0
     if mult <= 0 or not entry or not sl:
         return True, ""
+    try:
+        atr_mult = float(ai_cfg.get("fee_guard_atr_mult", 4.0) or 0)
+    except (TypeError, ValueError):
+        atr_mult = 4.0
     fee = effective_fee_percent(cfg)
-    min_pct = fee_guard_min_sl_pct(fee, mult)
+    atr_pct = (float(atr) / float(entry) * 100.0) if (atr and entry) else 0.0
+    min_pct = fee_guard_min_sl_pct(fee, mult, atr_pct, atr_mult)
     sl_dist_pct = abs(float(entry) - float(sl)) / float(entry) * 100.0
     if sl_dist_pct + 1e-9 < min_pct:
+        fee_floor = fee_guard_min_sl_pct(fee, mult)
+        if min_pct > fee_floor + 1e-9:
+            return False, (
+                f"Fee-Wächter: SL-Distanz {sl_dist_pct:.3f}% < ATR-Minimum {min_pct:.2f}% "
+                f"({atr_mult:g}× 1m-ATR {atr_pct:.3f}%) – so enge Stops liegen im "
+                f"Markt-Rauschen und werden fast sicher ausgestoppt (abschaltbar im KI-Setup)")
         return False, (
             f"Fee-Wächter: SL-Distanz {sl_dist_pct:.3f}% < Minimum {min_pct:.2f}% "
             f"({mult:g}× Roundtrip-Fees {2 * fee:.2f}%) – Gebühren würden das "
@@ -933,6 +951,17 @@ class AutoTradeManager:
                 return None
         if signal.get("signal_class") == "PRE_SIGNAL" and not cfg["trade_pre_signals"]:
             return None
+        # KI-Trader: Breakeven ab +1R (be_mode=crv) als Standard. Verhindert,
+        # dass Trades mit deutlichem Buchgewinn (MFE >= 1R) in den vollen
+        # SL-Verlust zurücklaufen (RCA 17.08.: DOGE +2.54R / ADA +2.15R ->
+        # voller Stop, weil be_mode=tp1 erst bei TP1-Touch @ CRV 2-3 greift).
+        # Explizit gesetzte Nutzer-Werte behalten IMMER Vorrang.
+        if strategy_id == "ai_trader":
+            explicit_be = (scc.get("be_mode") or so.get("be_mode")
+                           or self.config.get("coins", {}).get(symbol, {}).get("be_mode")
+                           or (overrides.get("be_mode") if isinstance(overrides, dict) else None))
+            if not explicit_be:
+                cfg["be_mode"] = "crv"
         # Nur traden, wenn ALLE Regeln erfüllt sind (Fix: 3/5-Regeln-Trades)
         if cfg.get("require_all_rules") and signal.get("rules_total") \
                 and (signal.get("rules_met_count") or 0) < signal["rules_total"]:
@@ -1003,7 +1032,7 @@ class AutoTradeManager:
         # deshalb sitzt der Wächter an dieser Stelle und deckt alle Pfade ab
         # (Live-Signale, Sammel-Trades, KI-Panel-Trades). Abschaltbar im Setup.
         if strategy_id == "ai_trader":
-            fg_ok, fg_reason = fee_guard_check(ai_cfg, cfg, entry, sl)
+            fg_ok, fg_reason = fee_guard_check(ai_cfg, cfg, entry, sl, atr)
             if not fg_ok:
                 logger.info(f"AutoTrade blockiert {symbol} {side}: {fg_reason}")
                 signal["_reject_reason"] = fg_reason

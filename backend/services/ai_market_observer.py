@@ -24,6 +24,7 @@ from typing import Dict, List, Optional
 
 from services.ai_memory import memory
 from services.technical_indicators import TechnicalIndicators
+from core import market_hours
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +240,10 @@ class MarketObserver:
             feats = compute_features(scanner.candle_buffer.get(sym, []), prev_regime=prev)
             if not feats:
                 continue
+            # Wochenend-Guard: geschlossene reale Märkte liefern eingefrorene
+            # Kurse – Flag macht Regime-/ML-Statistiken filterbar.
+            if market_hours.is_weekend_closed(sym)[0]:
+                feats["market_closed"] = True
             snap = {"id": str(uuid.uuid4()), "symbol": sym, "ts": ts, "features": feats}
             self.snapshots[sym] = snap
             out.append(snap)

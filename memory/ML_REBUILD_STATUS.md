@@ -1,5 +1,48 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-17, 9. Handover — Paket "Guard-Fixes" UMGESETZT)
+Vom User freigegeben und implementiert (testing_agent iteration_38: Backend+Frontend 100%,
+22/22 Tests grün, keine offenen Issues):
+
+1. **Wochenend-Guard (P0, NEU `backend/core/market_hours.py`)**
+   - `is_weekend_closed(symbol, now)` (pur, testbar): Krypto immer offen; Forex zu
+     Fr 21:00 UTC → So 21:15 UTC; Rohstoffe/Indizes (CME) zu Fr 21:00 → So 22:05 UTC.
+   - Durchgesetzt an 3 Stellen: (a) `ai_engine._emit_signal` blockt Live- UND
+     Sammel-Einstiege hart (blocked_by am Decision, bewusst KEIN Governance-Feed-
+     Eintrag gegen 15-min-Spam); (b) `run_analysis` überspringt Symbole mit
+     geschlossenem Markt komplett (spart Analyst-Tokens, keine Decisions auf
+     eingefrorenen Kursen); (c) `ai_market_observer.collect()` markiert Snapshots
+     mit `features.market_closed=true` (Regime-/ML-Statistik filterbar).
+2. **Fee-Wächter V2 (ATR-Floor)**: `fee_guard_min_sl_pct/fee_guard_check` in
+   bitunix_trade.py um `atr_pct`/`atr_mult` erweitert — Mindest-SL =
+   max(fee_guard_mult × Roundtrip-Fees, fee_guard_atr_mult × 1m-ATR%).
+   Neuer Engine-Config-Key `fee_guard_atr_mult` (Default 4.0 ≈ 15-min-Rauschband,
+   Klemme 0–30, 0=aus; NICHT in der KI-Selbst-Tuning-Whitelist). UI: neues Dropdown
+   "ATR-Faktor (× ATR)" (`ai-fee-guard-atr-select`) im KI-Setup. Block-Grund nennt
+   die bindende Komponente ("ATR-Minimum" vs "Roundtrip-Fees"). Rückwärtskompatibel:
+   Aufrufe ohne atr verhalten sich exakt wie V1.
+3. **Prompt-Regel gegen SL-Minimum-Kleben**: FEE-WÄCHTER-Block im Prompt sagt jetzt
+   explizit "Minimum ist UNTERGRENZE, kein Zielwert — SL an die Struktur; liegt der
+   Struktur-SL unter dem Minimum → HOLD statt SL schrumpfen/aufweiten".
+4. **be_mode=crv Default für KI-Trader** (bitunix_trade.on_signal): Breakeven ab
+   +1R (be_trigger_crv=1.0) statt erst bei TP1-Touch (CRV 2–3 → griff nie; RCA:
+   DOGE +2.54R / ADA +2.15R liefen in den vollen SL). Explizite Nutzer-Settings
+   (Coin-/Strategie-/Strategie-Coin-Config) haben Vorrang; andere Strategien
+   behalten tp1-Default. Runtime-Logik für crv existierte bereits (Z. ~1732).
+- Tests: NEU `tests/test_weekend_guard_and_fee_v2.py` (5 Blöcke: Kalender,
+  ATR-Floor-Mathe, Config-Klemme, _emit_signal-Block live+collection, be_mode-
+  Default/Vorrang/Scope). Regression grün: test_fee_guard (Fixture setzt jetzt
+  fee_guard_atr_mult=0), test_fee_feedback, test_phase4_collection_mode,
+  test_ram_and_manager_guards, test_regime_v2_and_gate_domain, test_qqq_range_
+  chart_fixes, test_manual_web_trades, test_trades_visibility, test_watchdog_sync_only.
+- NICHT umgesetzt (bewusst): Auto-Schließen der bestehenden Wochenend-Zombie-Trades
+  in Prod — User kann sie manuell schließen oder auslaufen lassen; der Guard
+  verhindert nur NEUE Einstiege.
+- NEUER BEFUND (P2, offen): Die beiden EURUSD-Trades vom Mo 05:09 + 05:43 UTC
+  nutzten denselben ~45 min alten Snapshot-Preis (Entry identisch 1.158883,
+  Yahoo-Forex-Feed hing). → Vorschlag: Stale-Price-Guard vor Entry (Entry ablehnen,
+  wenn letzte Kerze älter als X min). WARTET AUF USER-ENTSCHEIDUNG.
+
 ## Aktueller Stand (Datum: 2026-08-17, 9. Handover — GROSSER CHECK, nur Analyse)
 - 9. Handover: Repo Branch 16.8-New nach /app geklont, .env selektiv übernommen
   (LLM-Keys, ADMIN, PROD_MONGO_URL/PROD_DB_NAME nur lesend; Bitunix/Telegram/Supabase

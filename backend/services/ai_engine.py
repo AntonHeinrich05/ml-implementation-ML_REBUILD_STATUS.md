@@ -35,6 +35,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from core import timeutil
+from core import market_hours
 from services.timeframes import aggregate_candles
 from services import session_levels
 from services import range_analysis
@@ -124,6 +125,9 @@ DEFAULT_AI_CONFIG = {
     # Gilt für alle KI-Trades inkl. Sammel-Trades; NICHT in der KI-Whitelist.
     "fee_guard_enabled": True,
     "fee_guard_mult": 4.0,
+    # V2: zusätzliches dynamisches SL-Minimum = fee_guard_atr_mult × 1m-ATR%.
+    # Verhindert Stops im Markt-Rauschen (KI klebte SLs ans 0,5%-Fee-Minimum).
+    "fee_guard_atr_mult": 4.0,
     # Max. gleichzeitig offene KI-Trader-Trades pro Coin (1–5). Default 1 =
     # bisheriges Verhalten (strikt ein Trade pro Coin). Nur der KI-Trader nutzt
     # dieses Limit; alle anderen Strategien bleiben bei strikt 1 Trade pro Coin.
@@ -597,6 +601,11 @@ class AIEngine:
         if "fee_guard_mult" in updates:
             try:
                 self.config["fee_guard_mult"] = max(0.0, min(30.0, float(updates["fee_guard_mult"])))
+            except (TypeError, ValueError):
+                pass
+        if "fee_guard_atr_mult" in updates:
+            try:
+                self.config["fee_guard_atr_mult"] = max(0.0, min(30.0, float(updates["fee_guard_atr_mult"])))
             except (TypeError, ValueError):
                 pass
         if "collection_enabled" in updates:
@@ -1726,6 +1735,17 @@ class AIEngine:
                                       "(Trade-Modus überall 'off')"}
             except Exception as fe:
                 logger.warning(f"AI Coin-Freigabe-Filter fehlgeschlagen: {fe}")
+            # Wochenend-Guard: Symbole mit geschlossenem realen Markt (Forex/
+            # Rohstoffe/Indizes Fr 21:00 - So ~22:00 UTC) überspringen – spart
+            # Tokens und verhindert Analysen/Entscheidungen auf eingefrorenen
+            # Kursen (Entries blockt _emit_signal zusätzlich hart).
+            open_market = [s for s in symbols if not market_hours.is_weekend_closed(s)[0]]
+            if len(open_market) < len(symbols):
+                skipped_closed = [s for s in symbols if s not in open_market]
+                logger.info(f"AI Wochenend-Guard: {len(skipped_closed)} Symbole mit "
+                            f"geschlossenem Markt übersprungen ({', '.join(skipped_closed)})")
+            if open_market:
+                symbols = open_market
             snaps = {s: self._snapshot(s) for s in symbols}
             snaps = {s: v for s, v in snaps.items() if v}
 
@@ -1787,11 +1807,18 @@ class AIEngine:
             if self.config.get("fee_guard_enabled", True):
                 fg_mult = float(self.config.get("fee_guard_mult", 4.0) or 0)
                 if fg_mult > 0:
+                    fg_atr = float(self.config.get("fee_guard_atr_mult", 4.0) or 0)
+                    atr_note = (f" Zusätzlich gilt ein dynamisches Minimum von {fg_atr:g}× der "
+                                f"aktuellen 1m-ATR des Coins (es zählt das GRÖSSERE Minimum)."
+                                if fg_atr > 0 else "")
                     frame_lines.append(
                         f"FEE-WÄCHTER: sl_pct muss mind. {fg_mult * 0.12:.2f}% betragen "
-                        f"({fg_mult:g}× Roundtrip-Fees ~0.12%). Engere Stops werden technisch "
-                        f"geblockt, weil Gebühren das geplante Risiko auffressen würden – "
-                        f"wähle SL-Distanzen bewusst darüber.")
+                        f"({fg_mult:g}× Roundtrip-Fees ~0.12%).{atr_note} Engere Stops werden "
+                        f"technisch geblockt. WICHTIG: Das Minimum ist eine UNTERGRENZE, KEIN "
+                        f"Zielwert – setze den SL IMMER an die Marktstruktur (Swing-Punkt, "
+                        f"Range-Grenze), NIEMALS pauschal auf das Minimum. Liegt dein "
+                        f"Struktur-SL unter dem Minimum, gib HOLD statt den SL künstlich zu "
+                        f"schrumpfen oder aufzuweiten – solche Trades stoppt das Rauschen aus.")
             frame_block = ("=== TRADE-RAHMEN (vom Trader vorgegeben) ===\n"
                            + "\n".join(frame_lines) + "\n\n")
 
@@ -2040,6 +2067,16 @@ class AIEngine:
 
     async def _emit_signal(self, dec: Dict, collection: bool = False) -> bool:
         sym = dec["symbol"]
+        # ---- Wochenend-Guard: reale Märkte zu -> kein KI-Einstieg ----
+        # Eingefrorene Wochenend-Kurse (Forex/Rohstoffe/Indizes) erzeugen
+        # Zombie-Trades, die tagelang Richtungs-Slots blockieren und die
+        # ML-Labels/Regime-Statistik verschmutzen. Kein Feed-Eintrag (am
+        # Wochenende käme sonst alle 15 min derselbe Spam).
+        wk_closed, wk_why = market_hours.is_weekend_closed(sym)
+        if wk_closed:
+            logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {wk_why}")
+            dec["blocked_by"] = wk_why
+            return False
         # ---- MasterPrompt: oberstes Gebot, technisch erzwungen ----
         try:
             open_ai_trades = await self.db.auto_trades.count_documents(

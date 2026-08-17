@@ -262,3 +262,13 @@ Detailplan/Design: **/app/MULTI_TIMEFRAME_PLAN.md** (vom User gewünschte „Pla
   (6) Gate-Shadow would_block=94% @0.45; (7) Werte-Anzeigen (risk_usd, Fees-vs-Risiko,
   pnl_pct_margin) rechnen korrekt. Maßnahmen-Plan mit Prioritäten in ML_REBUILD_STATUS.md
   (wartet auf User-Freigabe). Emergent-Key in externer Render-App NICHT nutzbar (Support bestätigt).
+
+## Iteration 41 — Guard-Fixes (17.08.2026, vom User freigegeben, testing_agent iteration_38 grün)
+- Wochenend-Guard: NEU core/market_hours.py; Enforcement in ai_engine._emit_signal (Live+Collection),
+  run_analysis (Symbole übersprungen, Token-Ersparnis), Observer-Snapshots (features.market_closed).
+- Fee-Wächter V2: Mindest-SL = max(fee_mult × Fees, fee_guard_atr_mult × 1m-ATR%); neuer Config-Key
+  fee_guard_atr_mult (Default 4.0, 0–30, UI-Dropdown ai-fee-guard-atr-select); Prompt-Regel
+  "Minimum ist Untergrenze, kein Zielwert → Struktur-SL oder HOLD".
+- be_mode=crv Default für ai_trader (BE ab +1R); explizite Settings + andere Strategien unberührt.
+- Tests: tests/test_weekend_guard_and_fee_v2.py NEU (5 Blöcke); Regression 9 Suiten grün.
+- Offen (P2, User-Entscheidung): Stale-Price-Guard vor Entry (EURUSD-Doppel-Trade mit 45-min-altem Preis).

@@ -1299,6 +1299,12 @@ const AITradingPanel = ({ onClose, selectedCoin = 'BTCUSDT' }) => {
                 {[2, 3, 4, 5, 6, 8, 10].map(v => <option key={v} value={v}>{v}×</option>)}
               </select>
             </label>
+            <label title="Fee-Wächter V2: zusätzliches dynamisches SL-Minimum als Vielfaches der aktuellen 1m-ATR des Coins. Verhindert, dass die KI Stops ins Markt-Rauschen legt (z.B. pauschal 0,5%), wenn der Markt gerade stärker schwankt. Es gilt immer das GRÖSSERE Minimum aus Fee-Faktor und ATR-Faktor. 4× ≈ Rauschband einer 15-Minuten-Haltedauer. 0 = aus.">
+              <span>ATR-Faktor (× ATR)</span>
+              <select value={cfg.fee_guard_atr_mult ?? 4} onChange={e => updateConfig({ fee_guard_atr_mult: Number(e.target.value) })} data-testid="ai-fee-guard-atr-select">
+                {[0, 2, 3, 4, 6, 8].map(v => <option key={v} value={v}>{v === 0 ? 'aus' : `${v}×`}</option>)}
+              </select>
+            </label>
             <label title="Blockier-Statistik: Wie oft der Fee-Wächter in den letzten 7 Tagen einen KI-Trade geblockt hat und welche Roundtrip-Gebühren (Kapital × Hebel × 2 × Fee) diese Trades mindestens gekostet hätten.">
               <span>Geblockt (7 Tage)</span>
               <span className="mono" data-testid="ai-fee-guard-stats">
