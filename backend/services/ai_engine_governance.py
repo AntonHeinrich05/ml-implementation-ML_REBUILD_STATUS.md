@@ -64,6 +64,13 @@ class AIEngineGovernanceMixin:
             await strategy_lab.update_macro_params(symbol, dict(changes))
             return
         key = f"ai_trader_{symbol}"
+        changes = dict(changes)
+        # Hebel-Wirksamkeit (RCA 26.08.): ein fester Hebel wirkt nur, wenn die
+        # Auto-Hebel-Formel aus ist – sonst überschreibt effective_leverage()
+        # den bestätigten Wert (Beweis: BTC 7.68 bestätigt, Trades liefen mit
+        # 25x = auto_lev_max). Explizit mitgeschicktes Flag wird respektiert.
+        if "leverage" in changes and "auto_leverage_enabled" not in changes:
+            changes["auto_leverage_enabled"] = False
         doc = await self.db.strategy_coin_configs.find_one({"_id": key})
         saved = doc.get("config", {}) if doc else {}
         saved.update(changes)

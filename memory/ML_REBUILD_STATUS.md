@@ -1,5 +1,62 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-26, 10. Handover / Schritt 2 — Klick-Liste automatisiert als Boot-Migrationen + neue Guards)
+**User-Entscheidungen dieses Schritts**: (1) Analyst-Kette: nemotron:free als Primär
+offiziell, gpt-oss-20b:free Fallback 1, deepseek-v4-flash (paid) bleibt Sicherheits-
+netz — KEIN neuer Provider nötig (OpenRouter-Free: 1000 Req/Tag bei ≥10$ Guthaben,
+Analyst braucht 125–414/Tag, 8 Tage belegt). WICHTIGE KORREKTUR: Groq wäre als
+Analyst-Primär falsch (Free: 200k Tokens/Tag PRO KONTO, 8k TPM < unsere ~15k/Call).
+(2) Hebel-Proposals automatisch abarbeiten: JA. (3) Trade-Manager-Kappen 200 bleiben
+ABSICHTLICH (Deans Taktik: Puffer SL↔Liq + hoher Hebel) — NICHT anfassen.
+
+**Umgesetzt (alle einmaligen Migrationen laufen beim nächsten Render-Deploy von
+selbst; Marker in settings._id='boot_migrations' verhindern Wiederholung und
+respektieren spätere UI-Änderungen)**:
+1. `services/boot_migrations.py` (neu) + Aufruf in server.py-Startup nach scc-Load:
+   - cerebras_shutdown_v1: Analyst-Kette = nemotron:free → gpt-oss-20b:free →
+     deepseek-v4-flash; übrige tote Cerebras-Slots (Chat-/Observer-Fallback
+     gemma-4-31b) → openrouter/gpt-oss-20b:free. Gesunde Slots unangetastet.
+   - heatmap_off_v1: use_heatmap_data True→False (RCA erfundene Formel-Level);
+     User kann es danach im UI wieder einschalten, Migration läuft nie erneut.
+   - slippage_artifacts_v1: Phantom-Slippage (|slip|>2%, market/taker) aus
+     auto_trades entfernt (ersetzt das manuelle Render-Skript; Skript bleibt
+     als Fallback bestehen).
+   - leverage_proposals_v1: reine Hebel-SENKUNGEN angewendet (neuester je Symbol,
+     Vergleich gegen EFFEKTIVEN Hebel = auto_lev_max bei Auto-Hebel), ältere als
+     'superseded', ERHÖHUNGEN bleiben zur manuellen Entscheidung liegen,
+     max_same_direction/cooldown_min-Vorschläge abgelehnt ("zu restriktiv für
+     Messphase").
+2. Hebel-Wirksamkeit dauerhaft: `_apply_changes` (ai_engine_governance) setzt bei
+   jedem Hebel-Change automatisch auto_leverage_enabled=false mit (gilt für
+   Auto-Apply, User-Bestätigung UND Migration); explizit mitgeschicktes Flag wird
+   respektiert. Damit blockieren sich Auto-Hebel und Hebel-Proposals nie mehr.
+3. Duplikat-Guard (neu, ai_engine._dup_entry_block + Aufruf in _emit_signal nach
+   Stale-Guard): blockt identischen Symbol+Richtung-Einstieg, solange ein offener
+   KI-Trade jünger als `dup_entry_window_min` (Default 30, 0=aus) ist. DB-basiert
+   (überlebt Deploys, anders als der In-Memory-Sammel-Cooldown). Gilt für Live-
+   UND Sammel-Trades.
+4. Rohstoff-Stale-Limit: `stale_price_max_min_commodity` (Default 20 min) für
+   GOLD/SILVER/OIL (group RESOURCES) — behebt die systematischen "11 min alt
+   (Limit 10)"-Blocks. Übrige Symbole weiter `stale_price_max_min`.
+   Beide neuen Keys mit update_config-Klemmen (0–120 bzw. 0–720).
+
+**Tests**: neu tests/test_boot_migrations_and_guards.py (7 Blöcke, alle grün:
+Cerebras-Migration/Idempotenz, Heatmap+User-Wahl-Respekt, Artefakt-Bereinigung
+(Maker bleibt), Proposal-Abarbeitung inkl. Erhöhung-bleibt-liegen, _apply_changes-
+Regel, Duplikat-Guard-Fenster/Richtung/0=aus, Stale-Limits). Regression:
+892 Unit-Tests grün. Dev-Boot verifiziert: Migrationen laufen, Marker gesetzt,
+API zeigt neue Keys (dup 30, commodity 20, heatmap False).
+
+**Beweis für User-Zweifel dokumentiert**: ai_token_usage Rolle analyst zeigt seit
+18.08. zu 100% nemotron:free (2,2–6,2M Tokens/Tag, 125–414 Calls/Tag, ~33M gesamt);
+deepseek-fallback2 hat 0 Analyst-Zeilen, weil Fallback 1 nie hart versagte.
+
+**Nächster geplanter Schritt**: Nach Render-Deploy Migrations-Log prüfen (eine
+Zeile je Migration), dann Messphase: momentum_news/Konfidenz-70-74-Analyse als
+Kandidat. OFFEN beim User: Deploy anstoßen; Erhöhungs-Proposals (z.B. AVAX 9.6x)
+manuell entscheiden.
+
+
 ## Aktueller Stand (Datum: 2026-08-26, 10. Handover — Großer Check + Cerebras-402-RCA + smart_skip/Slippage-Fix)
 **Kontext**: Neuer Agent hat übernommen. Diese Datei war NIE im Repo committet und
 ging mit der alten Umgebung verloren — wiederhergestellt aus dem User-Repo

@@ -49,3 +49,10 @@ Admin / Dean06Greif!/Admin (siehe /app/memory/test_credentials.md)
 - Umgesetzt + getestet (892 Unit-Tests grün, testing_agent iteration_18 100%): smart_skip_move_pct-Migration 0.02→0.10 (idempotent, Marker), Slippage-Fill-Source-Fix (allow_price_fallback=False + fill_price_for_slippage mit 2%-Guard + Retry), cleanup_slippage_artifacts.py (Dry-Run-Default, Prod-Schutz), big_check_prod.py-Fixes.
 - Offene User-Entscheidungen: Klick-Liste Prod-UI (Heatmap aus, Analyst auf Groq, Hebel/auto_lev, Trade-Manager max_lev 200→25, Stale-Limit 15, Cleanup-Skript auf Render); Code-Fix Proposal-Apply (auto_leverage_enabled mitsetzen) nur nach Freigabe.
 - Backlog: momentum_news/Konfidenz-70-74-Analyse, Stale-Limit je Asset-Klasse, days=0-Klemme slippage-stats, Gate-Neubewertung nach 2-4 Wochen sauberer Daten (Kriterium oos_auc >= 0.60 stabil).
+
+## Update 2026-08-26 (Schritt 2 — Klick-Liste automatisiert, testing_agent iteration_19 100%)
+- Boot-Migrationen (services/boot_migrations.py, Marker settings.boot_migrations, laufen beim Render-Deploy von selbst): Cerebras-Slots ersetzt (Analyst: nemotron:free -> gpt-oss-20b:free -> deepseek-v4-flash), use_heatmap_data aus, Slippage-Artefakte bereinigt, Hebel-Senkungs-Proposals angewendet (Erhöhungen bleiben liegen, restriktive abgelehnt).
+- Dauerhaft: _apply_changes setzt bei Hebel-Changes auto_leverage_enabled=false mit; Duplikat-Guard (dup_entry_window_min=30, DB-basiert); Rohstoff-Stale-Limit (stale_price_max_min_commodity=20).
+- User-Entscheidungen: Trade-Manager-Kappen 200 bleiben (Absicht); kein neuer Analyst-Provider nötig (OpenRouter-Beweis dokumentiert; Groq-Korrektur: 200k TPD/Konto, 8k TPM ungeeignet).
+- Tests: tests/test_boot_migrations_and_guards.py 7/7 grün, 892 Unit-Tests grün.
+- Offen: Render-Deploy anstoßen + Migrations-Log prüfen; Erhöhungs-Proposals (z.B. AVAX 9.6x) manuell; Backlog: momentum_news/Bucket-70-74-Analyse, Gate-Neubewertung nach Messphase.

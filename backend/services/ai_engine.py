@@ -151,6 +151,15 @@ DEFAULT_AI_CONFIG = {
     # Stale-Price-Guard: Entry ablehnen, wenn die letzte Kerze älter ist (min; 0=aus).
     # RCA 17.08.: EURUSD-Doppel-Trade nutzte einen ~45 min alten Preis (Feed hing).
     "stale_price_max_min": 10,
+    # Rohstoff-Feeds (GOLD/SILVER/OIL) liefern nur ~alle 11 min einen Kurs und
+    # liefen mit dem 10-min-Limit in systematische Blocks (Befund 26.08.: 87x
+    # "11 min alt, Limit 10"). Eigenes, weiteres Limit je Rohstoff (min; 0=aus).
+    "stale_price_max_min_commodity": 20,
+    # Duplikat-Guard: kein identischer Symbol+Richtung-Einstieg, solange ein
+    # offener KI-Trade jünger als dieses Fenster ist (Befund 26.08.: zwei fast
+    # identische USDJPY-SHORTs 15 min auseinander; der Sammel-Cooldown ist nur
+    # In-Memory und überlebt keinen Deploy). 0 = aus.
+    "dup_entry_window_min": 30,
     # Regime-Sperrfilter (Default AUS, erst nach 1-2 Wochen sauberer Nach-Guard-
     # Daten aktivieren): blockt LIVE-Neueinstiege in den gelisteten Regimen;
     # Sammel-Trades laufen bewusst weiter, damit die Statistik den Filter beweist.
@@ -719,6 +728,18 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
         if "stale_price_max_min" in updates:
             try:
                 self.config["stale_price_max_min"] = max(0.0, min(120.0, float(updates["stale_price_max_min"])))
+            except (TypeError, ValueError):
+                pass
+        if "stale_price_max_min_commodity" in updates:
+            try:
+                self.config["stale_price_max_min_commodity"] = max(
+                    0.0, min(120.0, float(updates["stale_price_max_min_commodity"])))
+            except (TypeError, ValueError):
+                pass
+        if "dup_entry_window_min" in updates:
+            try:
+                self.config["dup_entry_window_min"] = max(
+                    0.0, min(720.0, float(updates["dup_entry_window_min"])))
             except (TypeError, ValueError):
                 pass
         if "regime_block_enabled" in updates:
@@ -1637,6 +1658,42 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
             logger.warning(f"Setup-Live-Gate übersprungen: {e}")
             return None
 
+    def _stale_limit_for(self, sym: str) -> float:
+        """Stale-Limit je Symbol: Rohstoffe bekommen ihr eigenes, weiteres Limit."""
+        try:
+            limit = float(self.config.get("stale_price_max_min", 10) or 0)
+        except (TypeError, ValueError):
+            limit = 10.0
+        try:
+            from core import instruments as _instr
+            if getattr(_instr.BY_SYMBOL.get(sym), "group", None) == _instr.GROUP_RESOURCES:
+                limit = float(self.config.get("stale_price_max_min_commodity", 20) or 0)
+        except (TypeError, ValueError):
+            limit = 20.0
+        except Exception:
+            pass
+        return limit
+
+    async def _dup_entry_block(self, sym: str, action: str) -> Optional[str]:
+        """Duplikat-Guard: offener KI-Trade gleicher Richtung jünger als Fenster?"""
+        try:
+            win = float(self.config.get("dup_entry_window_min", 30) or 0)
+        except (TypeError, ValueError):
+            win = 30.0
+        if win <= 0:
+            return None
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=win)).isoformat()
+        try:
+            dup = await self.db.auto_trades.find_one(
+                {"status": "open", "strategy_id": "ai_trader", "symbol": sym,
+                 "side": action, "opened_at": {"$gte": cutoff}}, {"id": 1})
+        except Exception:
+            return None
+        if dup:
+            return (f"Duplikat-Guard: offener {action}-Trade auf {sym} ist jünger als "
+                    f"{win:g} min – kein identischer Doppel-Einstieg")
+        return None
+
     async def _emit_signal(self, dec: Dict, collection: bool = False) -> bool:
         sym = dec["symbol"]
         # ---- Wochenend-Guard: reale Märkte zu -> kein KI-Einstieg ----
@@ -1654,7 +1711,7 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
         # (hängender Forex-Feed). Gilt für Live- UND Sammel-Trades (veraltete
         # Preise sind auch als ML-Label wertlos). 0 = aus.
         try:
-            max_age_min = float(self.config.get("stale_price_max_min", 10) or 0)
+            max_age_min = self._stale_limit_for(sym)
         except (TypeError, ValueError):
             max_age_min = 10.0
         if max_age_min > 0 and self.scanner is not None:
@@ -1668,6 +1725,12 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
                     logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {why}")
                     dec["blocked_by"] = why
                     return False
+        # ---- Duplikat-Guard: kein identischer Symbol+Richtung-Doppeleinstieg ----
+        dup_why = await self._dup_entry_block(sym, dec["action"])
+        if dup_why:
+            logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {dup_why}")
+            dec["blocked_by"] = dup_why
+            return False
         # ---- Regime-Sperrfilter (Default AUS) ----
         # Blockt LIVE-Neueinstiege in unklaren Regimen (Befund 17.08.:
         # range_ruhig nur ~10% Winrate). Sammel-Trades laufen bewusst weiter,

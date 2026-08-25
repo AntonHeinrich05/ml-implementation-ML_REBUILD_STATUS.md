@@ -180,6 +180,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Loading strategy_coin_configs failed: {e}")
 
+    # ---- Einmalige Boot-Migrationen (Marker verhindern Wiederholung) ----
+    # Nach dem scc-Load, damit _apply_changes den In-Memory-Spiegel aktuell hält.
+    try:
+        from services.boot_migrations import run_boot_migrations
+        await run_boot_migrations(app.mongodb, ai_engine)
+    except Exception as e:
+        logger.warning(f"Boot-Migrationen fehlgeschlagen: {e}")
+
     # load admin control toggles (stop trades / stop signals)
     ctrl = await app.mongodb.settings.find_one({"_id": "control_state"})
     if ctrl:
