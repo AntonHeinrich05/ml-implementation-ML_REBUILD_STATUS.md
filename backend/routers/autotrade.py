@@ -335,8 +335,18 @@ async def get_slippage_stats(days: int = 30):
         {"_id": 0, "strategy_id": 1, "mode": 1, "order_kind": 1, "limit_entry": 1,
          "side": 1, "entry": 1, "slippage_pct": 1, "slippage_usdt": 1,
          "peak_price": 1, "trough_price": 1}).to_list(5000)
-    return {"days": days, "measured_trades": len(trades),
-            "groups": slippage_aggregate(trades)}
+    groups = slippage_aggregate(trades)
+    # Klarnamen statt kryptischer IDs (UI-Wunsch 26.08.)
+    names = {"ai_trader": "KI Trader"}
+    try:
+        async for s in state.db.strategies.find({}, {"id": 1, "name": 1}):
+            if s.get("id") and s.get("name"):
+                names[s["id"]] = s["name"]
+    except Exception:
+        pass
+    for g in groups:
+        g["strategy_name"] = names.get(g.get("strategy_id")) or g.get("strategy_id")
+    return {"days": days, "measured_trades": len(trades), "groups": groups}
 
 
 @router.post("/api/autotrade/close/{trade_id}")

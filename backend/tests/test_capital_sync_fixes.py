@@ -242,15 +242,21 @@ def test_sync_ignores_paper_and_tiny_diffs():
 
 def test_sync_no_flapping_with_leverage_setting():
     """Bitunix liefert 'leverage' nur als SETTING (z.B. 200x) – nach einer
-    Margen-Anpassung ist der effektive Hebel anders. Die Marge ist die
-    Wahrheit; das Setting darf den Sync nicht zurückkippen (Flattern)."""
+    Margen-Anpassung ist der effektive Hebel anders. Die Marge bleibt die
+    Wahrheit (margin_used + effective_leverage steuern gebundene Marge/Liq),
+    aber ANGEZEIGT wird das Börsen-Setting (Bug-Report 26.08.: Karte zeigte
+    unmöglichen 333x-Hebel statt 200x). Das Setting darf den Sync nicht
+    zurückkippen (Flattern)."""
     t = _trade()  # 100 USDT @ 10x
     m = _mgr(trades=[t])
     pos = {"qty": 10.0, "margin": 25.0, "leverage": 200.0}
     assert _run(m.sync_position_state(t, pos))  # 1. Sync übernimmt Marge
     saved = _run(m.db.auto_trades.find_one({"id": "t1"}))
     assert saved["margin_used"] == pytest.approx(25.0)
-    assert saved["leverage"] == pytest.approx(40.0)  # effektiv, nicht 200
+    assert saved["leverage"] == pytest.approx(200.0)  # Anzeige = Setting
+    assert saved["effective_leverage"] == pytest.approx(40.0)  # Marge-Wahrheit
+    # gebundene Marge rechnet mit dem effektiven Hebel weiter
+    assert m.trade_bound_margin(saved) == pytest.approx(25.0)
     # 2. Sync mit identischer Börsen-Lage: NICHTS ändert sich mehr
     assert _run(m.sync_position_state(saved, pos)) == []
 

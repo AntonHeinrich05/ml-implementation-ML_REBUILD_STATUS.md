@@ -11,13 +11,17 @@ const KIND_LABELS = {
 
 const MODE_LABELS = { live: 'LIVE', paper: 'PAPER' };
 
-// Fill-Qualitäts-Karte (Baustein B, UMSETZUNGSPLAN_LIVE_QUALITAET):
-// Ø Entry-Slippage, Σ Slippage-Kosten und Ø MFE/MAE je Strategie × Modus ×
-// Order-Art aus GET /api/autotrade/slippage-stats – Grundlage für die
-// Auswertung nach der Messphase (limit/maker vs. market, Adverse Selection).
+const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
+const fmtUsd = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v} $`);
+
+// Fill-Qualitäts-Karte (Baustein B): Ø Entry-Slippage, Σ Slippage-Kosten und
+// Ø MFE/MAE je Strategie × Modus × Order-Art. Standardmäßig eingeklappt,
+// Details je Strategie ausklappbar (UI-Wunsch 26.08.).
 const SlippageStatsCard = () => {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [openStrats, setOpenStrats] = useState({});
 
   useEffect(() => {
     let alive = true;
@@ -31,8 +35,18 @@ const SlippageStatsCard = () => {
 
   const groups = data?.groups || [];
 
-  // Automatische Messphasen-Auswertung: Ø Slippage je Order-Art (gewichtet),
-  // Vergleich Market vs. Maker/Limit sobald beide Seiten Daten haben.
+  // Nach Strategie bündeln (Klarname vom Backend)
+  const byStrat = {};
+  groups.forEach(g => {
+    const key = g.strategy_id;
+    byStrat[key] = byStrat[key] || { name: g.strategy_name || key, rows: [], trades: 0, cost: 0 };
+    byStrat[key].rows.push(g);
+    byStrat[key].trades += g.trades || 0;
+    byStrat[key].cost += g.total_slippage_usdt || 0;
+  });
+  const strats = Object.entries(byStrat).sort((a, b) => b[1].trades - a[1].trades);
+
+  // Messphasen-Urteil: tradegewichteter Ø Market vs. Maker/Limit
   const verdict = (() => {
     const agg = {};
     groups.forEach(g => {
@@ -48,40 +62,60 @@ const SlippageStatsCard = () => {
     const passive = passiveTrades ? passiveSum / passiveTrades : null;
     if (market == null || passive == null) return null;
     return {
-      market: market.toFixed(4), passive: passive.toFixed(4),
+      market: market.toFixed(3), passive: passive.toFixed(3),
       marketTrades: agg.market.trades, passiveTrades,
       better: passive < market,
     };
   })();
 
+  const totalCost = groups.reduce((a, g) => a + (g.total_slippage_usdt || 0), 0);
+
+  const gridCols = '90px 52px 40px 1fr 1fr 1fr 1fr';
+  const cell = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+
   return (
     <div className="analytics-section" data-testid="slippage-stats-card">
-      <div className="section-title">
-        FILL-QUALITÄT (SLIPPAGE)
-        <select className="trade-filter-strat" value={days}
-          onChange={e => setDays(Number(e.target.value))}
-          title="Auswertungszeitraum der Slippage-/Fill-Qualitäts-Messung (Baustein B)"
-          data-testid="slippage-days-select">
-          <option value={7}>7 Tage</option>
-          <option value={30}>30 Tage</option>
-          <option value={90}>90 Tage</option>
-        </select>
+      {/* Kopfzeile: immer sichtbar, klickbar zum Auf-/Zuklappen */}
+      <div className="section-title" style={{ cursor: 'pointer', userSelect: 'none' }}
+        onClick={() => setOpen(o => !o)} data-testid="slippage-toggle"
+        title="Fill-Qualität: Wie gut wurden Entries wirklich gefüllt? Slippage = Differenz zwischen Signalpreis und echtem Börsen-Fill. Klicken zum Auf-/Zuklappen.">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 10, opacity: 0.8 }}>{open ? '▼' : '▶'}</span>
+          FILL-QUALITÄT (SLIPPAGE)
+        </span>
+        <span style={{ fontSize: 10, opacity: 0.75, fontWeight: 400 }} data-testid="slippage-headline">
+          {data === null ? 'lädt…'
+            : `${data.measured_trades} Messungen · Kosten ${fmtUsd(Math.round(totalCost * 100) / 100)}`}
+        </span>
       </div>
-      {data === null && <div className="no-data">Lädt…</div>}
-      {data !== null && groups.length === 0 && (
-        <div className="no-data" data-testid="slippage-empty">
-          Noch keine Messdaten – die Slippage-Messung läuft und füllt sich mit
-          jedem neuen Trade (Messphase). Die Messphasen-Auswertung (Ø Slippage
-          Market vs. Maker/Limit-Fill + MAE je Order-Art) erscheint hier
-          automatisch, sobald Daten da sind.
-        </div>
-      )}
-      {groups.length > 0 && (
-        <div data-testid="slippage-groups">
+
+      {open && (
+        <div data-testid="slippage-body">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 8px' }}>
+            <select className="trade-filter-strat" value={days}
+              onChange={e => setDays(Number(e.target.value))}
+              title="Auswertungszeitraum der Slippage-/Fill-Qualitäts-Messung"
+              data-testid="slippage-days-select">
+              <option value={7}>7 Tage</option>
+              <option value={30}>30 Tage</option>
+              <option value={90}>90 Tage</option>
+            </select>
+            <span style={{ fontSize: 10, opacity: 0.7 }}>
+              + = teurer gefüllt als Signalpreis · − = besser gefüllt
+            </span>
+          </div>
+
+          {data === null && <div className="no-data">Lädt…</div>}
+          {data !== null && groups.length === 0 && (
+            <div className="no-data" data-testid="slippage-empty">
+              Noch keine Messdaten – die Messung füllt sich mit jedem neuen Trade.
+            </div>
+          )}
+
           {verdict && (
             <div data-testid="slippage-verdict"
-              title="Messphasen-Check (UMSETZUNGSPLAN): tradegewichteter Ø Entry-Slippage aller Market-Fills vs. aller Maker-/Limit-Fills. Ziel: Maker/Limit deutlich günstiger als Market – Basis für die Entscheidung über den 1m-Hybrid-Trigger."
-              style={{ fontSize: 11, padding: '5px 7px', marginBottom: 6, borderRadius: 6,
+              title="Messphasen-Check: tradegewichteter Ø Entry-Slippage aller Market-Fills vs. aller Maker-/Limit-Fills. Ziel: Maker/Limit deutlich günstiger als Market."
+              style={{ fontSize: 11, padding: '6px 8px', marginBottom: 8, borderRadius: 6,
                 background: 'rgba(255,255,255,0.04)',
                 borderLeft: `2px solid ${verdict.better ? 'var(--long, #0ecb81)' : '#f0b90b'}` }}>
               <b>Messphasen-Check:</b>{' '}
@@ -93,29 +127,60 @@ const SlippageStatsCard = () => {
               </b>
             </div>
           )}
-          <div style={{ fontSize: 10, opacity: 0.7, marginBottom: 6 }} data-testid="slippage-summary">
-            {data.measured_trades} gemessene Trades · letzte {data.days} Tage ·
-            Slippage: + = teurer als Signalpreis, − = besser gefüllt
-          </div>
-          {groups.map((g, i) => {
-            const slip = g.avg_slippage_pct ?? 0;
-            const slipColor = slip > 0 ? 'var(--short, #f6465d)' : 'var(--long, #0ecb81)';
+
+          {strats.map(([sid, s]) => {
+            const stratOpen = !!openStrats[sid];
             return (
-              <div key={i} data-testid={`slippage-row-${i}`}
-                title={`${g.trades} Trades · Ø Entry-Slippage ${slip}% (signiert: + = teurer) · Σ Slippage-Kosten ${g.total_slippage_usdt} $ · Ø MFE/MAE = bester/schlechtester Stand nach dem Fill (Adverse-Selection-Check je Order-Art)`}
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
-                  gap: 8, padding: '4px 0', fontSize: 11,
-                  borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {g.strategy_id} · {MODE_LABELS[g.mode] || g.mode} · {KIND_LABELS[g.order_kind] || g.order_kind}
-                  <span style={{ opacity: 0.6 }}> ({g.trades}×)</span>
-                </span>
-                <b className="mono" style={{ whiteSpace: 'nowrap' }}>
-                  <span style={{ color: slipColor }}>Ø {slip > 0 ? '+' : ''}{slip}%</span>
-                  <span style={{ opacity: 0.7 }}> · Σ {g.total_slippage_usdt} $</span>
-                  {g.avg_mfe_pct != null && <span className="text-long"> · MFE {g.avg_mfe_pct}%</span>}
-                  {g.avg_mae_pct != null && <span className="text-short"> · MAE {g.avg_mae_pct}%</span>}
-                </b>
+              <div key={sid} style={{ marginBottom: 6 }} data-testid={`slippage-strat-${sid}`}>
+                <div onClick={() => setOpenStrats(o => ({ ...o, [sid]: !o[sid] }))}
+                  data-testid={`slippage-strat-toggle-${sid}`}
+                  title="Klicken für Details je Modus & Order-Art"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
+                    gap: 8, padding: '5px 6px', fontSize: 11, cursor: 'pointer', userSelect: 'none',
+                    background: 'rgba(255,255,255,0.03)', borderRadius: 6 }}>
+                  <span style={{ ...cell, fontWeight: 600 }}>
+                    <span style={{ fontSize: 9, opacity: 0.7, marginRight: 5 }}>{stratOpen ? '▼' : '▶'}</span>
+                    {s.name}
+                    {s.name !== sid && <span style={{ opacity: 0.45, fontWeight: 400 }}> · {sid}</span>}
+                  </span>
+                  <b className="mono" style={{ whiteSpace: 'nowrap' }}>
+                    {s.trades} Fills · Kosten{' '}
+                    <span style={{ color: s.cost > 0 ? 'var(--short, #f6465d)' : 'var(--long, #0ecb81)' }}>
+                      {fmtUsd(Math.round(s.cost * 100) / 100)}
+                    </span>
+                  </b>
+                </div>
+                {stratOpen && (
+                  <div style={{ padding: '2px 6px' }} data-testid={`slippage-strat-rows-${sid}`}>
+                    <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 6,
+                      fontSize: 9, opacity: 0.6, padding: '4px 0 2px', textTransform: 'uppercase' }}>
+                      <span>Order-Art</span><span>Modus</span><span>Fills</span>
+                      <span title="Ø Entry-Slippage: + = teurer als Signalpreis">Ø Slippage</span>
+                      <span title="Summe der Slippage-Kosten in USDT">Σ Kosten</span>
+                      <span title="Ø bester Stand nach dem Fill (Maximum Favorable Excursion)">Ø MFE</span>
+                      <span title="Ø schlechtester Stand nach dem Fill (Maximum Adverse Excursion)">Ø MAE</span>
+                    </div>
+                    {s.rows.map((g, i) => {
+                      const slip = g.avg_slippage_pct ?? 0;
+                      return (
+                        <div key={i} className="mono" data-testid={`slippage-row-${sid}-${i}`}
+                          style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 6,
+                            fontSize: 11, padding: '3px 0',
+                            borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                          <span style={cell}>{KIND_LABELS[g.order_kind] || g.order_kind}</span>
+                          <span style={{ ...cell, opacity: 0.8 }}>{MODE_LABELS[g.mode] || g.mode}</span>
+                          <span style={cell}>{g.trades}</span>
+                          <span style={{ ...cell, color: slip > 0 ? 'var(--short, #f6465d)' : 'var(--long, #0ecb81)' }}>
+                            {fmtPct(slip)}
+                          </span>
+                          <span style={cell}>{fmtUsd(g.total_slippage_usdt)}</span>
+                          <span style={{ ...cell }} className="text-long">{g.avg_mfe_pct != null ? `${g.avg_mfe_pct}%` : '—'}</span>
+                          <span style={{ ...cell }} className="text-short">{g.avg_mae_pct != null ? `${g.avg_mae_pct}%` : '—'}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}

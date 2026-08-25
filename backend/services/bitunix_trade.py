@@ -1121,7 +1121,11 @@ class AutoTradeManager:
             if rem <= 0:
                 return 0.0
             entry = float(t.get("entry") or 0)
-            lev = float(t.get("leverage") or 0)
+            # effective_leverage (aus der realen Marge abgeleitet, Sync) hat
+            # Vorrang vor dem Anzeige-/Setting-Hebel – nur so stimmt die
+            # gebundene Marge nach manueller Margen-Entnahme (z.B. 9.08 USDT
+            # bei Setting 200x, effektiv 333x).
+            lev = float(t.get("effective_leverage") or t.get("leverage") or 0)
             if lev > 0 and entry > 0:
                 return rem * entry / lev
             share = (rem / qty) if 0 < qty and rem < qty else 1.0
@@ -2560,26 +2564,29 @@ class AutoTradeManager:
         ex_margin = float(pos.get("margin") or 0)
         ex_lev = float(pos.get("leverage") or 0)
         cur_margin = self.trade_bound_margin({**local, **updates})
-        new_margin = new_lev = None
+        new_margin = eff_lev = None
         if ex_margin > 0 and notional > 0 and \
                 abs(ex_margin - cur_margin) > max(cur_margin * 0.02, 0.5):
             new_margin = round(ex_margin, 4)
-            new_lev = round(notional / ex_margin, 2)
+            eff_lev = round(notional / ex_margin, 2)
         elif ex_margin <= 0 and ex_lev > 0 and \
                 abs(ex_lev - float(local.get("leverage") or 0)) >= 1:
             # Nur wenn die Börse KEINE Marge liefert: Hebel-Setting nutzen.
-            # (Das 'leverage'-Feld ist nur das Setting – nach Margen-Anpassung
-            # weicht der effektive Hebel ab, sonst würde der Sync flattern.)
-            new_lev = round(ex_lev, 2)
+            eff_lev = round(ex_lev, 2)
             new_margin = round(notional / max(ex_lev, 0.01), 4)
-        if new_lev is not None:
+        if eff_lev is not None:
             old_lev = float(local.get("leverage") or 0)
-            liq = self.liq_price_for(local["side"], entry, new_lev)
-            updates.update({"leverage": new_lev, "margin_used": new_margin,
-                            "liq_price": liq})
+            # Anzeige-Hebel = Börsen-SETTING (wie die Bitunix-App); der aus der
+            # Marge abgeleitete EFFEKTIVE Hebel (kann > Börsen-Max liegen, z.B.
+            # 333x nach Margen-Entnahme) wird separat gespeichert. Bug-Report
+            # 26.08.: Karte zeigte unmöglichen 333.33x-Hebel statt 200x.
+            shown_lev = round(ex_lev, 2) if ex_lev > 0 else eff_lev
+            liq = self.liq_price_for(local["side"], entry, eff_lev)
+            updates.update({"leverage": shown_lev, "effective_leverage": eff_lev,
+                            "margin_used": new_margin, "liq_price": liq})
             msg = (f"SYNC: Marge/Hebel extern geändert – Hebel {old_lev}x -> "
-                   f"{new_lev}x, Marge {round(cur_margin, 2)} -> {new_margin} "
-                   f"USDT, Liq {liq}")
+                   f"{shown_lev}x (effektiv {eff_lev}x), Marge "
+                   f"{round(cur_margin, 2)} -> {new_margin} USDT, Liq {liq}")
             events.append(msg)
             changes.append(msg)
 

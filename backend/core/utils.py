@@ -124,15 +124,23 @@ def _enrich_trade(t: Dict, current_price: float = None, exchange: Dict = None) -
     # sonst wäre pnl_pct_margin None und die UI fiele auf Positions-% zurück
     # (Bug-Report: DOT +10,18$ bei 99$ Margin zeigte +0,26% statt ~+10,3%).
     margin_qty = qty_rem if qty_rem else qty
-    if margin <= 0 and entry and margin_qty:
-        margin = (entry * margin_qty) / max(lev, 0.01)
+    init_margin = (entry * margin_qty) / max(lev, 0.01) if (entry and margin_qty) else 0.0
+    if margin <= 0:
+        margin = init_margin
     pnl_pct_margin = None
     upnl_pct_margin = None
-    if margin > 0:
-        pnl_pct_margin = round(eff_pnl / margin * 100, 2)
-        if unrealized_pnl is not None:
-            # exakt die Bitunix-Anzeige: unrealisierter PnL / gebundene Margin
-            upnl_pct_margin = round(unrealized_pnl / margin * 100, 2)
+    # Basis wie Bitunix (Bug-Report 26.08.: manueller BTC-Trade zeigte +335,81%
+    # statt ~+158%): GESCHLOSSENE Trades rechnen auf die Initial-Marge
+    # (Notional / Hebel-Setting – so rechnet die Bitunix-Position-History-ROI);
+    # OFFENE Trades auf die aktuell gebundene Marge (wie die Live-Anzeige).
+    # Nach Margen-Entnahme (Profit-Lock/manuell) würde die geschrumpfte Marge
+    # den Prozentwert sonst künstlich aufblähen.
+    basis = margin if is_open else (init_margin or margin)
+    if basis > 0:
+        pnl_pct_margin = round(eff_pnl / basis * 100, 2)
+    if margin > 0 and unrealized_pnl is not None:
+        # exakt die Bitunix-Anzeige: unrealisierter PnL / gebundene Margin
+        upnl_pct_margin = round(unrealized_pnl / margin * 100, 2)
 
     # ---- Gebühren-Aufschlüsselung (Entry / Close / gesamt) ----
     fee_pct = float(t.get("fee_percent", 0.06) or 0.06)

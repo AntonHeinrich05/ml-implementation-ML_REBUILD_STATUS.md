@@ -1,5 +1,54 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-26, 10. Handover / Schritt 4 — Manuell-Trade-Anzeige, Momentum-News-Bremse, Slippage-UI, Latenz-Assessment)
+**User-Bug (Screenshot, manueller BTC-Trade via Watchdog übernommen)**: Karte
+zeigte unmöglichen Hebel 333.33x (Bitunix-Max 200x) und PnL +335,81% statt
+Bitunix-ROI +158,33%. RCA: `sync_position_state` speicherte den aus der Marge
+abgeleiteten EFFEKTIVEN Hebel als Anzeige-Hebel (nach Margen-Entnahme 9.076
+USDT: 3025/9.076=333x); PnL-% rechnete auf die geschrumpfte Rest-Marge.
+
+**Fixes (alle getestet, 4/4 + 892 Unit grün)**:
+1. Sync: `leverage` = Börsen-SETTING (wie Bitunix-App), `effective_leverage`
+   separat (Marge-Wahrheit); `trade_bound_margin` nutzt effective_leverage
+   (Kapital-Berechnung + Anti-Flattern bleiben korrekt, Test angepasst:
+   test_capital_sync_fixes verlangte explizit das ALTE Verhalten).
+2. PnL-%-Basis wie Bitunix (core/utils._enrich_trade): GESCHLOSSEN → Initial-
+   Marge (Notional/Hebel-Setting, wie Bitunix-Position-History-ROI: 161,5% ≈
+   158,33%, Rest = Fees/Funding); OFFEN → aktuell gebundene Marge (wie deren
+   Live-Anzeige). Normale Trades (Marge==Notional/Hebel) unverändert.
+3. Boot-Migration `manual_lev_display_v1`: Alt-Trades mode=live mit leverage
+   >200 → effective_leverage übernommen, Anzeige auf 200 gedeckelt (nur
+   unmögliche Werte, Paper unangetastet, idempotent).
+4. Frontend TradeDetailCard: Hebel zeigt "200x (effektiv 333.33x)" wenn
+   abweichend; "Kapital" zeigt die aktuell gebundene Marge (computed.margin_used)
+   statt des veralteten max_capital.
+5. **Momentum-News-Bremse (datenbasiert)**: Analyse ergab: momentum_news ist
+   GESAMT das stärkste Setup (n=206, 52% win, +190 USDT), verliert aber exakt
+   im Band 70-74 (n=75, 43%, −201; 60-64: +185, 75-79: +157) → KEIN genereller
+   Setup-Drossel! Neuer Guard `_momentum_brake_block`: blockt NUR Live-Entries
+   von momentum_news im Config-Band `momentum_news_conf_block` (Default [70,74],
+   []=aus, UI-klemmbar); Sammel-Trades messen weiter, ob das Band schlecht bleibt.
+6. **Slippage-Karte neu (UI-Wunsch)**: standardmäßig EINGEKLAPPT (Kopfzeile mit
+   n Messungen + Σ Kosten), aufklappbar; je Strategie eigener aufklappbarer
+   Block mit KLARNAMEN (Endpoint liefert jetzt strategy_name aus db.strategies,
+   ai_trader="KI Trader"); saubere Spalten (Order-Art | Modus | Fills |
+   Ø Slippage | Σ Kosten | Ø MFE | Ø MAE) statt kryptischer Inline-Zeile.
+
+**Latenz-Frage des Users (15-min-Intervall verpasst 1m/5m-Wick-Sweeps) —
+ehrliches Assessment**: Möglich, aber NICHT als Schnellschuss. Das Intervall
+einfach zu senken (UI erlaubt bis 2 min) würde die Analyst-Calls ver-7-fachen
+(~1979/Woche → ~14k, nemotron-Free-Limit 1000 Req/Tag wäre gerissen). Richtige
+Lösung = **Sweep-Trigger** (eigener Schritt): billiger lokaler Detektor (ohne
+LLM) auf den 1m-Candles im Scanner-Buffer erkennt Wick-Sweeps (langer Docht +
+Reclaim) und stößt eine GEZIELTE Einzel-Symbol-Analyse an (Budget-Deckel z.B.
+20 Extra-Calls/Tag + Cooldown je Symbol). Benötigt Refactor run_analysis →
+symbols-Parameter. Als nächster Schritt vorgeschlagen, Aufwand ~1 Session.
+
+**Nächster geplanter Schritt**: Render-Deploy (Schritte 1-4), danach
+leverage_effect_check + Slippage-Karte live prüfen. OFFEN: User-Go für
+Sweep-Trigger (Latenz) als eigener Schritt.
+
+
 ## Aktueller Stand (Datum: 2026-08-26, 10. Handover / Schritt 3 — Getrennte Welten für Guards + Proposal-Aufräumer + Hebel-Wirkungs-Check)
 **Bug-Report des Users bestätigt (Richtungs-Guard)**: "bereits 10 offene LONG-Risiken
 … Limit 3" obwohl KEIN Live-Trade offen war – Sammel-Trades (data_collection=true)

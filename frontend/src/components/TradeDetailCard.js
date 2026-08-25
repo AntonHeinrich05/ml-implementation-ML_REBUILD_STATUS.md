@@ -276,8 +276,8 @@ const TradeDetailCard = ({ t, stratName, getCoinName, onChanged, onShowChart }) 
                 </div>
               );
             })()}
-            <div className="tdc-meta-item" title="Gewählter Hebel: Positionswert = Kapital × Hebel. Höherer Hebel = gleiche Kursbewegung wirkt stärker auf die Margin – und die Gebühren steigen mit, weil sie auf den vollen Positionswert berechnet werden."><span>Hebel</span><b className="mono">{t.leverage ? `${t.leverage}x` : '—'}</b></div>
-            <div className="tdc-meta-item" title="Eingesetzte Margin in $ – das für diesen Trade gebundene Kapital."><span>Kapital</span><b className="mono">{t.max_capital ? `${t.max_capital} $` : '—'}</b></div>
+            <div className="tdc-meta-item" title="Hebel-Setting der Börse (wie in der Bitunix-App). Steht daneben „effektiv“: Durch Margen-Entnahme/-Zugabe weicht der tatsächliche Hebel (Positionswert ÷ gebundene Marge) vom Setting ab."><span>Hebel</span><b className="mono">{t.leverage ? `${t.leverage}x` : '—'}{t.effective_leverage && t.leverage && Math.abs(t.effective_leverage - t.leverage) > 0.5 ? <span style={{ opacity: 0.65, fontWeight: 400 }}> (effektiv {t.effective_leverage}x)</span> : null}</b></div>
+            <div className="tdc-meta-item" title="Aktuell gebundene Margin in $ – das für diesen Trade gebundene Kapital (nach Teil-Closes und Margen-Anpassungen)."><span>Kapital</span><b className="mono">{c.margin_used != null ? `${c.margin_used} $` : (t.max_capital ? `${t.max_capital} $` : '—')}</b></div>
             <div className="tdc-meta-item" title="Gehandelte Stückzahl des Coins: Positionswert (Kapital × Hebel) ÷ Entry-Preis."><span>Menge</span><b className="mono">{t.qty ?? '—'}</b></div>
             {c.notional_usdt != null && (
               <div className="tdc-meta-item" title="Positionsgröße in $ (Notional): Entry-Preis × Menge = Kapital × Hebel. Auf diesen Wert werden auch die Gebühren berechnet." data-testid={`trade-notional-${t.id}`}><span>Positionsgröße</span><b className="mono">{Number(c.notional_usdt).toFixed(2)} $</b></div>

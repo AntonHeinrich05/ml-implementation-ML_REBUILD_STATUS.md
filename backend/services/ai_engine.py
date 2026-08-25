@@ -160,6 +160,11 @@ DEFAULT_AI_CONFIG = {
     # identische USDJPY-SHORTs 15 min auseinander; der Sammel-Cooldown ist nur
     # In-Memory und überlebt keinen Deploy). 0 = aus.
     "dup_entry_window_min": 30,
+    # Momentum-News-Bremse (datenbasiert 26.08.): momentum_news ist gesamt das
+    # stärkste Setup (+190 USDT), verliert aber GENAU im Konfidenzband 70-74
+    # massiv (n=75, 43% Win, -201 USDT; 60-64: +185, 75-79: +157). Live-Entries
+    # in diesem Band werden ausgelassen, Sammel-Trades messen weiter. [] = aus.
+    "momentum_news_conf_block": [70, 74],
     # Regime-Sperrfilter (Default AUS, erst nach 1-2 Wochen sauberer Nach-Guard-
     # Daten aktivieren): blockt LIVE-Neueinstiege in den gelisteten Regimen;
     # Sammel-Trades laufen bewusst weiter, damit die Statistik den Filter beweist.
@@ -742,6 +747,18 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
                     0.0, min(720.0, float(updates["dup_entry_window_min"])))
             except (TypeError, ValueError):
                 pass
+        if "momentum_news_conf_block" in updates:
+            v = updates["momentum_news_conf_block"]
+            if isinstance(v, (list, tuple)) and len(v) == 0:
+                self.config["momentum_news_conf_block"] = []
+            elif isinstance(v, (list, tuple)) and len(v) == 2:
+                try:
+                    lo = max(0.0, min(100.0, float(v[0])))
+                    hi = max(0.0, min(100.0, float(v[1])))
+                    if lo <= hi:
+                        self.config["momentum_news_conf_block"] = [lo, hi]
+                except (TypeError, ValueError):
+                    pass
         if "regime_block_enabled" in updates:
             self.config["regime_block_enabled"] = bool(updates["regime_block_enabled"])
         if "regime_block_list" in updates and isinstance(updates["regime_block_list"], list):
@@ -1697,6 +1714,23 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
             pass
         return limit
 
+    def _momentum_brake_block(self, dec: Dict) -> Optional[str]:
+        """Momentum-News-Bremse: blockt Live-Entries des Setups momentum_news im
+        konfigurierten Konfidenzband (Default 70-74, messbares Verlustband)."""
+        rng = self.config.get("momentum_news_conf_block") or []
+        if str(dec.get("setup")) != "momentum_news" or len(rng) != 2:
+            return None
+        try:
+            lo, hi = float(rng[0]), float(rng[1])
+            conf = float(dec.get("confidence"))
+        except (TypeError, ValueError):
+            return None
+        if lo <= conf <= hi:
+            return (f"Momentum-News-Bremse: Konfidenz {conf:g} liegt im messbaren "
+                    f"Verlustband {lo:g}-{hi:g} (bisher 43% Winrate, -201 USDT) – "
+                    "Live-Entry ausgelassen, Sammel-Messung läuft weiter")
+        return None
+
     async def _dup_entry_block(self, sym: str, action: str) -> Optional[str]:
         """Duplikat-Guard: offener KI-Trade gleicher Richtung jünger als Fenster?"""
         try:
@@ -1754,6 +1788,13 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
             logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {dup_why}")
             dec["blocked_by"] = dup_why
             return False
+        # ---- Momentum-News-Bremse (nur Live – Sammel-Trades messen weiter) ----
+        if not collection:
+            mb_why = self._momentum_brake_block(dec)
+            if mb_why:
+                logger.info(f"AI-Signal blockiert ({sym} {dec['action']}): {mb_why}")
+                dec["blocked_by"] = mb_why
+                return False
         # ---- Regime-Sperrfilter (Default AUS) ----
         # Blockt LIVE-Neueinstiege in unklaren Regimen (Befund 17.08.:
         # range_ruhig nur ~10% Winrate). Sammel-Trades laufen bewusst weiter,

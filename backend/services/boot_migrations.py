@@ -162,11 +162,30 @@ async def migrate_leverage_proposals(db, engine):
     await _mark(db, "leverage_proposals_v1")
 
 
+async def migrate_manual_lev_display(db):
+    """Unmögliche Anzeige-Hebel reparieren: der Sync speicherte früher den aus
+    der Marge abgeleiteten EFFEKTIVEN Hebel als 'leverage' (z.B. 333x nach
+    Margen-Entnahme; Bitunix-Maximum ist 200x). Werte > 200 wandern nach
+    effective_leverage, der Anzeige-Hebel wird auf 200 gedeckelt."""
+    if await _done(db, "manual_lev_display_v1"):
+        return
+    rows = await db.auto_trades.find({"mode": "live", "leverage": {"$gt": 200}},
+                                     {"id": 1, "leverage": 1}).to_list(1000)
+    for t in rows:
+        await db.auto_trades.update_one({"id": t["id"]}, {"$set": {
+            "effective_leverage": t["leverage"], "leverage": 200}})
+    if rows:
+        logger.info(f"Boot-Migration: {len(rows)} Trades mit unmöglichem "
+                    "Anzeige-Hebel (>200x) korrigiert")
+    await _mark(db, "manual_lev_display_v1")
+
+
 async def run_boot_migrations(db, engine):
     for fn, args in ((migrate_cerebras_shutdown, (db,)),
                      (migrate_heatmap_off, (db, engine)),
                      (migrate_slippage_artifacts, (db,)),
-                     (migrate_leverage_proposals, (db, engine))):
+                     (migrate_leverage_proposals, (db, engine)),
+                     (migrate_manual_lev_display, (db,))):
         try:
             await fn(*args)
         except Exception as e:
