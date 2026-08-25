@@ -56,3 +56,9 @@ Admin / Dean06Greif!/Admin (siehe /app/memory/test_credentials.md)
 - User-Entscheidungen: Trade-Manager-Kappen 200 bleiben (Absicht); kein neuer Analyst-Provider nötig (OpenRouter-Beweis dokumentiert; Groq-Korrektur: 200k TPD/Konto, 8k TPM ungeeignet).
 - Tests: tests/test_boot_migrations_and_guards.py 7/7 grün, 892 Unit-Tests grün.
 - Offen: Render-Deploy anstoßen + Migrations-Log prüfen; Erhöhungs-Proposals (z.B. AVAX 9.6x) manuell; Backlog: momentum_news/Bucket-70-74-Analyse, Gate-Neubewertung nach Messphase.
+
+## Update 2026-08-26 (Schritt 3 — Guard-Trennung Sammel/Live, testing_agent iteration_20 100%)
+- Bugfix (User-Report): Richtungs-/Korrelations-/Cluster-Guard, MasterPrompt-max_open_trades und Tagesrisiko zählten Sammel-Trades mit → jetzt getrennte Welten (Live prüft nur echte Risiko-Trades, Sammel nur Sammel mit eigenem Limit collection_max_same_direction, vorher tote Config).
+- Proposal-Aufräumer: _insert_proposal supersedet ältere offene Duplikate (gleicher Scope+Symbol+Keys) automatisch.
+- Hebel-Wirkungs-Check: scripts/leverage_effect_check.py (read-only); Prod-Lauf 26.08.: 15/16 Symbole Auto-Hebel/Mismatch, nur POL OK — bestätigt RCA; nach Deploy erneut laufen lassen.
+- Tests: tests/test_guard_separation.py 7/7 grün, 892 Unit-Tests grün, Suiten Schritt 1/2 weiter grün.

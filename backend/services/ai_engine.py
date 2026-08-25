@@ -1554,12 +1554,25 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
         finally:
             self._analyzing = False
 
+    async def _open_ai_trades_count(self, collection: bool) -> Optional[int]:
+        """Offene KI-Trades der jeweiligen Welt – Sammel getrennt von echtem
+        Risiko, damit max_open_trades (MasterPrompt) nicht vermischt zählt."""
+        try:
+            return await self.db.auto_trades.count_documents(
+                {"status": "open", "strategy_id": "ai_trader",
+                 "data_collection": {"$eq": True} if collection else {"$ne": True}})
+        except Exception:
+            return None
+
     async def _today_risk(self) -> tuple:
-        """Realisierter PnL und Trade-Anzahl der KI für den heutigen Handelstag."""
+        """Realisierter PnL und Trade-Anzahl der KI für den heutigen Handelstag.
+        Zählt nur echte Risiko-Trades – Sammel-Trades (Paper, ML-Daten) dürfen
+        die Tageslimits (max_daily_loss/max_trades_per_day) nicht verbrauchen."""
         try:
             day = self.scanner.berlin_date()
             rows = await self.db.auto_trades.find(
-                {"strategy_id": "ai_trader", "trade_date": day},
+                {"strategy_id": "ai_trader", "trade_date": day,
+                 "data_collection": {"$ne": True}},
                 {"realized_pnl": 1, "status": 1}).to_list(300)
         except Exception as e:
             logger.warning(f"Tages-Risiko nicht ermittelbar: {e}")
@@ -1575,19 +1588,29 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
                                     collection: bool = False) -> tuple:
         """Diversifikations- & Playbook-Guards (technisch erzwungen):
         Richtungs-Klumpen, Entry-Cluster in derselben Zone, gesperrte Setups.
-        Datensammel-Modus: Richtungs- und Korrelations-Guard sind AUSGESETZT
-        (Paper-Daten sollen das ML-Lernen nicht behindern), Playbook-Sperren
-        gelten nicht (Paper-Daten über gesperrte Setups sind fürs ML wertvoll)."""
+        GETRENNTE WELTEN (Bug-Report 26.08.): Sammel-Trades (Paper, ML-Daten)
+        und echte Risiko-Trades belegen sich gegenseitig KEINE Guard-Slots mehr –
+        10 offene Sammel-LONGs hatten Live-Einstiege blockiert ("Limit 3").
+        Live-Einstiege prüfen nur echte Risiko-Trades; Sammel-Einstiege prüfen
+        nur andere Sammel-Trades mit eigenem Limit (collection_max_same_direction,
+        vorher tote Einstellung). Korrelations-Guard und Playbook-Sperren gelten
+        weiterhin nur für Live (Paper-Daten über gesperrte Setups sind fürs ML
+        wertvoll)."""
         try:
             open_rows = await self.db.auto_trades.find(
                 {"status": "open", "strategy_id": "ai_trader"},
-                {"symbol": 1, "side": 1, "entry": 1}).to_list(100)
+                {"symbol": 1, "side": 1, "entry": 1, "data_collection": 1}).to_list(200)
         except Exception as e:
             logger.warning(f"Diversifikations-Guard: offene Trades nicht lesbar: {e}")
             open_rows = []
-        max_same = 0 if collection else int(self.config.get("max_same_direction", 3) or 0)
+        if collection:
+            rows_checked = [t for t in open_rows if t.get("data_collection")]
+            max_same = int(self.config.get("collection_max_same_direction", 5) or 0)
+        else:
+            rows_checked = [t for t in open_rows if not t.get("data_collection")]
+            max_same = int(self.config.get("max_same_direction", 3) or 0)
         allowed, why = ai_playbook.diversification_check(
-            open_rows, sym, dec["action"], float(dec.get("price") or 0),
+            rows_checked, sym, dec["action"], float(dec.get("price") or 0),
             max_same_direction=max_same,
             min_dist_pct=float(self.config.get("min_entry_distance_pct", 0.5) or 0),
             setup=dec.get("setup"),
@@ -1757,11 +1780,8 @@ class AIEngine(AIEngineContextMixin, AIEngineGovernanceMixin,
                     pass
                 return False
         # ---- MasterPrompt: oberstes Gebot, technisch erzwungen ----
-        try:
-            open_ai_trades = await self.db.auto_trades.count_documents(
-                {"status": "open", "strategy_id": "ai_trader"})
-        except Exception:
-            open_ai_trades = None
+        # max_open_trades zählt je Welt getrennt (Sammel vs. echtes Risiko).
+        open_ai_trades = await self._open_ai_trades_count(collection)
         allowed, why = master_prompt.check_trade(
             sym, dec["action"], confidence=dec.get("confidence"), open_trades=open_ai_trades)
         if allowed and not collection:

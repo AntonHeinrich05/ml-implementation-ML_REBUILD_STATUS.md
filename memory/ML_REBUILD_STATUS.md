@@ -1,5 +1,51 @@
 # ML Rebuild Status
 
+## Aktueller Stand (Datum: 2026-08-26, 10. Handover / Schritt 3 — Getrennte Welten für Guards + Proposal-Aufräumer + Hebel-Wirkungs-Check)
+**Bug-Report des Users bestätigt (Richtungs-Guard)**: "bereits 10 offene LONG-Risiken
+… Limit 3" obwohl KEIN Live-Trade offen war – Sammel-Trades (data_collection=true)
+wurden an DREI Stellen mit echten Trades vermischt:
+1. `_diversification_gate` (Richtungs-/Korrelations-/Cluster-Guard) zählte ALLE
+   offenen ai_trader-Trades → Sammel-LONGs verbrauchten die Live-Slots.
+2. MasterPrompt-`max_open_trades`-Zähler in `_emit_signal` zählte alle Trades.
+3. `_today_risk` (max_daily_loss/max_trades_per_day) zählte Sammel-Paper-PnL mit.
+NEBENBEFUND: `collection_max_same_direction` (Default 5) war eine TOTE Einstellung
+(definiert + UI-Klemme, aber nirgends benutzt) – Sammel-Richtung war unbegrenzt.
+
+**Fix (Getrennte Welten, alle drei Stellen)**:
+- Live-Einstiege prüfen nur echte Risiko-Trades (dc≠true); Sammel-Einstiege prüfen
+  nur andere Sammel-Trades mit eigenem Limit `collection_max_same_direction`
+  (jetzt verdrahtet). Korrelations-Guard + Playbook-Sperren weiterhin nur Live.
+- Neuer Helper `_open_ai_trades_count(collection)` für den MasterPrompt-Zähler.
+- `_today_risk` zählt nur noch echte Trades (Sammel verbraucht keine Tageslimits).
+- Einschätzung zur User-Frage "ist der Richtungs-Guard sinnvoll?": JA für echte
+  Trades (begrenzt gleichgerichtetes Klumpenrisiko, Hedge bleibt immer erlaubt) –
+  er war nur durch die Vermischung kaputt. Duplikat-Guard (Schritt 2) bleibt
+  bewusst weltübergreifend (identisches Signal doppelt ist immer ein Duplikat).
+
+**Proposal-Aufräumer (dauerhaft)**: neuer `_insert_proposal`-Pfad in
+ai_engine_governance – beim Anlegen eines Vorschlags werden ältere OFFENE
+Duplikate (gleicher Scope+Symbol+Änderungs-Keys) automatisch 'superseded'.
+Blockierte/fehlerhafte neue Vorschläge verdrängen nichts. Kein Stapeln von
+hunderten identischen Vorschlägen mehr (Befund: ~285).
+
+**Hebel-Wirkungs-Check (Werkzeug)**: `scripts/leverage_effect_check.py`
+(read-only; --prod aus Dev, ohne Flag auf Render). Lauf 26.08. gegen Prod:
+15/16 Symbolen weichen ab bzw. Auto-Hebel aktiv – bestätigt die RCA numerisch;
+nur POLUSDT (fix 5x, auto aus) läuft exakt nach Config. Nach Deploy der
+Boot-Migration (Schritt 2) erneut laufen lassen: Senkungs-Symbole müssen
+'fix …x / OK ✓' zeigen.
+
+**Tests**: neu tests/test_guard_separation.py (7 Blöcke grün: Bug-Repro 10
+Sammel-LONGs blocken Live nicht mehr, Live-Limit 3 nur Risiko-Trades, Sammel-
+Limit 5 verdrahtet, Cluster je Welt, Zähler je Welt, Tagesrisiko ohne Sammel,
+Aufräumer inkl. blocked_master-Schutz). Regression: 892 Unit-Tests grün,
+Schritt-1/2-Suiten (3/3, 7/7) weiter grün.
+
+**Nächster geplanter Schritt**: Render-Deploy (enthält Schritt 1–3), danach
+leverage_effect_check erneut + Guard-Verhalten im Log beobachten. Backlog
+unverändert (momentum_news/Bucket 70–74, Gate-Neubewertung nach Messphase).
+
+
 ## Aktueller Stand (Datum: 2026-08-26, 10. Handover / Schritt 2 — Klick-Liste automatisiert als Boot-Migrationen + neue Guards)
 **User-Entscheidungen dieses Schritts**: (1) Analyst-Kette: nemotron:free als Primär
 offiziell, gpt-oss-20b:free Fallback 1, deepseek-v4-flash (paid) bleibt Sicherheits-

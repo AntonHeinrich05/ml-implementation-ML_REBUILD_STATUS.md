@@ -82,6 +82,33 @@ class AIEngineGovernanceMixin:
         except Exception:
             pass
 
+    async def _insert_proposal(self, prop: Dict):
+        """Vorschlag speichern + Proposal-Aufräumer: ältere OFFENE Duplikate
+        (gleicher Scope, gleiches Symbol, gleiche Änderungs-Keys) werden als
+        'superseded' geschlossen – verhindert, dass sich hunderte identische
+        Vorschläge stapeln (Befund 26.08.: ~285 offene Hebel-Proposals).
+        Blockierte/fehlgeschlagene neue Vorschläge verdrängen nichts."""
+        if prop.get("status") in ("pending", "needs_data", "needs_confirmation",
+                                  "auto_applied", "applied"):
+            try:
+                keys = sorted((prop.get("changes") or {}).keys())
+                if keys:
+                    cand = await self.db.ai_proposals.find(
+                        {"status": {"$in": ["pending", "needs_data", "needs_confirmation"]},
+                         "scope": prop.get("scope"), "symbol": prop.get("symbol"),
+                         "id": {"$ne": prop.get("id")}},
+                        {"id": 1, "changes": 1}).to_list(500)
+                    old_ids = [c["id"] for c in cand
+                               if sorted((c.get("changes") or {}).keys()) == keys]
+                    if old_ids:
+                        await self.db.ai_proposals.update_many(
+                            {"id": {"$in": old_ids}},
+                            {"$set": {"status": "superseded", "decided_at": _now_iso(),
+                                      "decision_note": "Auto: durch neueren Vorschlag ersetzt"}})
+            except Exception as e:
+                logger.warning(f"Proposal-Aufräumer übersprungen: {e}")
+        await self.db.ai_proposals.insert_one(dict(prop))
+
     async def _macro_gate(self, prop: Dict, macro_keys: List[str], current: Dict,
                           stats: Dict, scope: str, symbol: Optional[str]):
         """Struktur-Parameter (SL, CRV, Hebel ...) brauchen mehrere Bestätigungen
@@ -293,7 +320,7 @@ class AIEngineGovernanceMixin:
             if not master_ok and source != "user":
                 prop["status"] = "blocked_master"
                 prop["block_reason"] = master_why
-                await self.db.ai_proposals.insert_one(dict(prop))
+                await self._insert_proposal(prop)
                 results.append(prop)
                 logger.info(f"AI config change durch MasterPrompt blockiert: {master_why}")
                 continue
@@ -306,7 +333,7 @@ class AIEngineGovernanceMixin:
                 prop["validation"] = gate
                 if normal_keys and not gate.get("validated"):
                     prop["status"] = "needs_data"
-                    await self.db.ai_proposals.insert_one(dict(prop))
+                    await self._insert_proposal(prop)
                     results.append(prop)
                     logger.info(f"AI config change geparkt (needs_data): {gate.get('reason')}")
                     continue
@@ -317,7 +344,7 @@ class AIEngineGovernanceMixin:
                     prop["clamped"] = clamped
                     if not macro_gate.get("validated"):
                         prop["status"] = "needs_confirmation"
-                        await self.db.ai_proposals.insert_one(dict(prop))
+                        await self._insert_proposal(prop)
                         results.append(prop)
                         logger.info(f"AI Makro-Änderung geparkt: {macro_gate.get('reason')}")
                         continue
@@ -329,7 +356,7 @@ class AIEngineGovernanceMixin:
                 if guard_why:
                     prop["status"] = "needs_confirmation"
                     prop["guard_reason"] = guard_why
-                    await self.db.ai_proposals.insert_one(dict(prop))
+                    await self._insert_proposal(prop)
                     results.append(prop)
                     logger.info(f"AI Engine-Änderung durch Autonomie-Leitplanke "
                                 f"geparkt: {guard_why}")
@@ -342,7 +369,7 @@ class AIEngineGovernanceMixin:
                 except Exception as e:
                     prop["status"] = "error"
                     prop["error"] = str(e)[:200]
-            await self.db.ai_proposals.insert_one(dict(prop))
+            await self._insert_proposal(prop)
             results.append(prop)
         if results:
             applied = [p for p in results if p["status"] == "auto_applied"]
